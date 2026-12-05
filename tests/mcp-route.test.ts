@@ -27,7 +27,13 @@ const toolNames = [
 	'list_queue',
 	'cancel_delivery',
 	'retry_delivery',
-	'reschedule_delivery'
+	'reschedule_delivery',
+	'list_media',
+	'reuse_media',
+	'get_draft_share',
+	'create_draft_share',
+	'revoke_draft_share',
+	'get_insights'
 ];
 
 const readAnnotations = {
@@ -196,7 +202,7 @@ async function postMcp(
 }
 
 describe('MCP route', () => {
-	it('exposes exactly the curated 16-tool catalog and the required annotations', async () => {
+	it('exposes exactly the curated 22-tool catalog and the required annotations', async () => {
 		const { response, payload } = await postMcp('tools/list');
 		expect(response.headers.get('content-type')).toContain('application/json');
 		expect(response.headers.get('content-type')).not.toContain('text/event-stream');
@@ -233,7 +239,16 @@ describe('MCP route', () => {
 			list_queue: { fields: ['limit'], required: [] },
 			cancel_delivery: { fields: ['targetId'], required: ['targetId'] },
 			retry_delivery: { fields: ['targetId'], required: ['targetId'] },
-			reschedule_delivery: { fields: ['targetId', 'runAt'], required: ['targetId', 'runAt'] }
+			reschedule_delivery: { fields: ['targetId', 'runAt'], required: ['targetId', 'runAt'] },
+			list_media: { fields: ['limit', 'before'], required: [] },
+			reuse_media: {
+				fields: ['draftId', 'storageKey', 'segmentIndex', 'altText'],
+				required: ['draftId', 'storageKey']
+			},
+			get_draft_share: { fields: ['draftId'], required: ['draftId'] },
+			create_draft_share: { fields: ['draftId', 'expiresInDays'], required: ['draftId'] },
+			revoke_draft_share: { fields: ['draftId'], required: ['draftId'] },
+			get_insights: { fields: ['days', 'tz'], required: [] }
 		};
 		for (const tool of tools) {
 			const expected = expectedParameters[tool.name];
@@ -259,7 +274,13 @@ describe('MCP route', () => {
 			list_queue: readAnnotations,
 			cancel_delivery: deleteAnnotations,
 			retry_delivery: publishAnnotations,
-			reschedule_delivery: updateAnnotations
+			reschedule_delivery: updateAnnotations,
+			list_media: readAnnotations,
+			reuse_media: updateAnnotations,
+			get_draft_share: readAnnotations,
+			create_draft_share: updateAnnotations,
+			revoke_draft_share: deleteAnnotations,
+			get_insights: readAnnotations
 		};
 		for (const tool of tools) expect(tool.annotations).toEqual(expectedAnnotations[tool.name]);
 
@@ -500,6 +521,109 @@ describe('MCP route', () => {
 		expect(payload.result!.isError).toBeFalsy();
 		expect(background).toHaveLength(1);
 		await expect(background[0]).resolves.toBeUndefined();
+	});
+
+	it('supports media reuse, draft preview links, and insights with scope enforcement', async () => {
+		const media = memoryMediaStore();
+		const sourceDraftId = await seedDraft();
+		const targetDraftId = await seedDraft();
+		const storageKey = '1700000000001-0000000000000001.png';
+		await media.put(storageKey, new Uint8Array([1, 2, 3, 4]), 'image/png');
+		await db.insert(draftMedia).values({
+			id: newId(),
+			draftId: sourceDraftId,
+			storageKey,
+			mime: 'image/png',
+			size: 4,
+			width: 100,
+			height: 100,
+			altText: 'Original alt',
+			sortOrder: 0,
+			segmentIndex: 0,
+			createdAt: new Date()
+		});
+
+		const listed = await postMcp(
+			'tools/call',
+			{ name: 'list_media', arguments: {} },
+			{ apiKeyScopes: ['read'], media }
+		);
+		expect(listed.payload.result!.isError).toBeFalsy();
+		const items = listed.payload.result!.structuredContent!.items as Array<{ storageKey: string }>;
+		expect(items.map((item) => item.storageKey)).toEqual([storageKey]);
+
+		const deniedReuse = await postMcp(
+			'tools/call',
+			{ name: 'reuse_media', arguments: { draftId: targetDraftId, storageKey } },
+			{ apiKeyScopes: ['read'], media }
+		);
+		expect(deniedReuse.payload.result!.isError).toBe(true);
+		expect(deniedReuse.payload.result!.structuredContent!.status).toBe(403);
+
+		const reused = await postMcp(
+			'tools/call',
+			{
+				name: 'reuse_media',
+				arguments: { draftId: targetDraftId, storageKey, altText: 'Custom alt' }
+			},
+			{ media }
+		);
+		expect(reused.payload.result!.isError).toBeFalsy();
+		expect(reused.payload.result!.structuredContent!.media).toMatchObject({
+			draftId: targetDraftId,
+			storageKey,
+			altText: 'Custom alt',
+			segmentIndex: 0
+		});
+
+		const noShare = await postMcp(
+			'tools/call',
+			{ name: 'get_draft_share', arguments: { draftId: targetDraftId } },
+			{ apiKeyScopes: ['read'] }
+		);
+		expect(noShare.payload.result!.structuredContent!.share).toBeNull();
+
+		const deniedShare = await postMcp(
+			'tools/call',
+			{ name: 'create_draft_share', arguments: { draftId: targetDraftId } },
+			{ apiKeyScopes: ['read'] }
+		);
+		expect(deniedShare.payload.result!.isError).toBe(true);
+		expect(deniedShare.payload.result!.structuredContent!.status).toBe(403);
+
+		const createdShare = await postMcp('tools/call', {
+			name: 'create_draft_share',
+			arguments: { draftId: targetDraftId, expiresInDays: 7 }
+		});
+		expect(createdShare.payload.result!.isError).toBeFalsy();
+		const share = createdShare.payload.result!.structuredContent!.share as { url: string };
+		expect(share.url).toMatch(new RegExp(`^${TEST_ENV.APP_URL}/p/[0-9a-f]{64}$`));
+
+		const fetchedShare = await postMcp(
+			'tools/call',
+			{ name: 'get_draft_share', arguments: { draftId: targetDraftId } },
+			{ apiKeyScopes: ['read'] }
+		);
+		expect(fetchedShare.payload.result!.structuredContent!.share).toMatchObject({ url: share.url });
+
+		const revokedShare = await postMcp('tools/call', {
+			name: 'revoke_draft_share',
+			arguments: { draftId: targetDraftId }
+		});
+		expect(revokedShare.payload.result!.isError).toBeFalsy();
+		expect(revokedShare.payload.result!.structuredContent!.share).toBeNull();
+
+		const insights = await postMcp(
+			'tools/call',
+			{ name: 'get_insights', arguments: { days: 7 } },
+			{ apiKeyScopes: ['read'] }
+		);
+		expect(insights.payload.result!.isError).toBeFalsy();
+		expect(insights.payload.result!.structuredContent!.range).toMatchObject({ days: 7 });
+		expect(insights.payload.result!.structuredContent!.totals).toMatchObject({
+			published: 0,
+			failed: 0
+		});
 	});
 
 	it('returns 405 for GET and DELETE without issuing session IDs', async () => {

@@ -28,7 +28,13 @@ const expectedTools = [
 	'list_queue',
 	'cancel_delivery',
 	'retry_delivery',
-	'reschedule_delivery'
+	'reschedule_delivery',
+	'list_media',
+	'reuse_media',
+	'get_draft_share',
+	'create_draft_share',
+	'revoke_draft_share',
+	'get_insights'
 ];
 
 let db: Awaited<ReturnType<typeof createTestDb>>['db'];
@@ -159,7 +165,13 @@ const expectedOutputFields: Record<string, string[]> = {
 	list_queue: ['targets', 'hasMore'],
 	cancel_delivery: ['target'],
 	retry_delivery: ['status', 'remotePostId', 'error', 'skipped'],
-	reschedule_delivery: ['ok', 'scheduledFor']
+	reschedule_delivery: ['ok', 'scheduledFor'],
+	list_media: ['items', 'next'],
+	reuse_media: ['media'],
+	get_draft_share: ['share'],
+	create_draft_share: ['share'],
+	revoke_draft_share: ['share'],
+	get_insights: ['range', 'now', 'totals', 'previous', 'series', 'failures', 'accounts']
 };
 
 describe('MCP protocol client through the deployed route handler', () => {
@@ -257,7 +269,13 @@ describe('MCP protocol client through the deployed route handler', () => {
 			list_queue: read,
 			cancel_delivery: remove,
 			retry_delivery: publish,
-			reschedule_delivery: update
+			reschedule_delivery: update,
+			list_media: read,
+			reuse_media: update,
+			get_draft_share: read,
+			create_draft_share: update,
+			revoke_draft_share: remove,
+			get_insights: read
 		});
 	});
 

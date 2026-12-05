@@ -5,16 +5,22 @@ import { humanizedCause } from '#lib/domain/human-error.js';
 import {
 	cancelDelivery,
 	createDraft,
+	createDraftShare,
 	deleteDraft,
 	deleteDraftVariant,
 	duplicateDraft,
 	getDraft,
+	getDraftShare,
+	getInsights,
 	listConnections,
 	listDrafts,
+	listMedia,
 	listQueue,
 	publishDraft,
 	rescheduleDelivery,
 	retryDelivery,
+	reuseDraftMedia,
+	revokeDraftShare,
 	scheduleDraft,
 	setDraftVariant,
 	updateDraft,
@@ -216,6 +222,25 @@ const queueTargetSchema = z
 	})
 	.passthrough();
 
+const libraryItemSchema = z
+	.object({
+		storageKey: z.string(),
+		mime: z.string(),
+		size: z.number(),
+		width: z.number().nullable(),
+		height: z.number().nullable(),
+		altText: z.string().nullable(),
+		meta: z.record(z.string(), z.unknown()).nullable(),
+		lastUsedAt: dateTime()
+	})
+	.passthrough();
+const shareSchema = z
+	.object({
+		url: z.string(),
+		expiresAt: dateTime()
+	})
+	.passthrough();
+
 const mcpOutputSchemas = {
 	list_connections: z
 		.object({
@@ -288,7 +313,53 @@ const mcpOutputSchemas = {
 			skipped: z.boolean().optional()
 		})
 		.passthrough(),
-	reschedule_delivery: z.object({ ok: z.literal(true), scheduledFor: dateTime() }).passthrough()
+	reschedule_delivery: z.object({ ok: z.literal(true), scheduledFor: dateTime() }).passthrough(),
+	list_media: z
+		.object({ items: z.array(libraryItemSchema), next: z.string().nullable() })
+		.passthrough(),
+	reuse_media: z.object({ media: mediaSchema }).passthrough(),
+	get_draft_share: z.object({ share: shareSchema.nullable() }).passthrough(),
+	create_draft_share: z.object({ share: shareSchema }).passthrough(),
+	revoke_draft_share: z.object({ share: z.null() }).passthrough(),
+	get_insights: z
+		.object({
+			range: z
+				.object({
+					days: z.number(),
+					spanDays: z.number(),
+					bucket: z.string(),
+					buckets: z.number(),
+					timeZone: z.string()
+				})
+				.passthrough(),
+			now: z.number(),
+			totals: z
+				.object({
+					published: z.number(),
+					failed: z.number(),
+					rate: z.number().nullable(),
+					scheduled: z.number(),
+					scheduledPosts: z.number(),
+					nextScheduledAt: z.number().nullable()
+				})
+				.passthrough(),
+			previous: z
+				.object({
+					published: z.number(),
+					failed: z.number(),
+					rate: z.number().nullable()
+				})
+				.passthrough(),
+			series: z
+				.object({
+					current: z.array(z.record(z.string(), z.unknown())),
+					previous: z.array(z.record(z.string(), z.unknown()))
+				})
+				.passthrough(),
+			failures: z.array(z.object({ label: z.string(), count: z.number() }).passthrough()),
+			accounts: z.array(z.record(z.string(), z.unknown()))
+		})
+		.passthrough()
 } as const;
 
 type ToolSpec = {
@@ -326,6 +397,24 @@ function concise(name: string, result: Record<string, unknown>): string {
 			return `retry_delivery: ${String(result.status ?? 'started')}${result.skipped ? ' (already published)' : ''}`;
 		case 'reschedule_delivery':
 			return `reschedule_delivery: scheduled for ${String(result.scheduledFor ?? 'the requested time')}`;
+		case 'list_media':
+			return `${Array.isArray(result.items) ? result.items.length : 0} media files${result.next ? ' (more available)' : ''}`;
+		case 'reuse_media': {
+			const media = result.media as { storageKey?: string; segmentIndex?: number } | undefined;
+			return `reuse_media: attached ${media?.storageKey ?? 'file'} to segment ${String(media?.segmentIndex ?? 0)}`;
+		}
+		case 'get_draft_share':
+		case 'create_draft_share': {
+			const share = result.share as { url?: string } | null | undefined;
+			return share?.url ? `${name}: ${share.url}` : `${name}: no active preview link`;
+		}
+		case 'revoke_draft_share':
+			return 'revoke_draft_share: preview link revoked';
+		case 'get_insights': {
+			const range = result.range as { days?: number } | undefined;
+			const totals = result.totals as { published?: number; failed?: number } | undefined;
+			return `Insights (${String(range?.days ?? 30)}d): ${String(totals?.published ?? 0)} published, ${String(totals?.failed ?? 0)} failed`;
+		}
 		case 'get_draft':
 		case 'create_draft':
 		case 'duplicate_draft':
@@ -621,6 +710,106 @@ function createServer(event: RequestEvent) {
 		},
 		z.object({ targetId: id, runAt }).strict(),
 		(input, ctx, uid) => rescheduleDelivery(ctx, uid, input.targetId, { runAt: input.runAt })
+	);
+	register(
+		server,
+		'list_media',
+		{
+			scope: 'read',
+			annotation: read,
+			description: 'List images and videos already used in your posts, newest first.',
+			outputSchema: mcpOutputSchemas.list_media
+		},
+		z
+			.object({
+				limit: z.number().int().min(1).max(100).default(60),
+				before: z.string().min(1).max(300).optional()
+			})
+			.strict(),
+		(input, ctx, uid) => listMedia(ctx, uid, input)
+	);
+	register(
+		server,
+		'reuse_media',
+		{
+			scope: 'write',
+			annotation: write,
+			description: 'Attach an existing media file from your posts to a draft by storageKey.',
+			outputSchema: mcpOutputSchemas.reuse_media
+		},
+		z
+			.object({
+				draftId: id,
+				storageKey: z.string().min(1).max(256),
+				segmentIndex: z.number().int().min(0).max(100).optional(),
+				altText: z.string().max(1500).nullable().optional()
+			})
+			.strict(),
+		(input, ctx, uid) => {
+			const { draftId, ...body } = input;
+			return reuseDraftMedia(ctx, uid, draftId, body);
+		}
+	);
+	register(
+		server,
+		'get_draft_share',
+		{
+			scope: 'read',
+			annotation: read,
+			description: 'Read the active read-only preview link for a draft, if one exists.',
+			outputSchema: mcpOutputSchemas.get_draft_share
+		},
+		z.object({ draftId: id }).strict(),
+		(input, ctx, uid) => getDraftShare(ctx, uid, input.draftId)
+	);
+	register(
+		server,
+		'create_draft_share',
+		{
+			scope: 'write',
+			annotation: write,
+			description:
+				'Create or replace a read-only preview link for a draft (anyone with the link can view it without signing in).',
+			outputSchema: mcpOutputSchemas.create_draft_share
+		},
+		z
+			.object({
+				draftId: id,
+				expiresInDays: z.number().int().min(1).max(30).optional()
+			})
+			.strict(),
+		(input, ctx, uid) =>
+			createDraftShare(ctx, uid, input.draftId, { expiresInDays: input.expiresInDays })
+	);
+	register(
+		server,
+		'revoke_draft_share',
+		{
+			scope: 'write',
+			annotation: annotations.delete,
+			description: 'Revoke a draft read-only preview link.',
+			outputSchema: mcpOutputSchemas.revoke_draft_share
+		},
+		z.object({ draftId: id }).strict(),
+		(input, ctx, uid) => revokeDraftShare(ctx, uid, input.draftId)
+	);
+	register(
+		server,
+		'get_insights',
+		{
+			scope: 'read',
+			annotation: read,
+			description:
+				'Get published and failed delivery counts and failure reasons over 7, 30, or 90 days.',
+			outputSchema: mcpOutputSchemas.get_insights
+		},
+		z
+			.object({
+				days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
+				tz: z.string().min(1).max(100).optional()
+			})
+			.strict(),
+		(input, ctx, uid) => getInsights(ctx, uid, input, event.locals.user?.timezone)
 	);
 	return server;
 }
