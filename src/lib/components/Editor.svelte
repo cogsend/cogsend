@@ -18,7 +18,7 @@
 		User,
 		Quote
 	} from '@lucide/svelte';
-	import { slide, fly } from 'svelte/transition';
+	import { slide } from 'svelte/transition';
 	import {
 		PLATFORM_LIMITS,
 		isOverSelectedPlatformLimit,
@@ -59,6 +59,9 @@
 	import MediaPreview from './MediaPreview.svelte';
 	import SharePreview from './SharePreview.svelte';
 	import VideoCover from './video/VideoCover.svelte';
+	import AccountPickerPopover from './editor/AccountPickerPopover.svelte';
+	import PublishConfirmPopover from './editor/PublishConfirmPopover.svelte';
+	import SchedulePopover from './editor/SchedulePopover.svelte';
 	import { makeImageCopies, shrinkToFit } from '#lib/components/shrink-image.js';
 	import { persistMediaLayout, type MediaMove } from '#lib/domain/media-sync.js';
 	import {
@@ -443,7 +446,6 @@
 	// Dropdowns
 	let isAccountsPopoverOpen = $state(false);
 	let isPostConfirmOpen = $state(false);
-	let publishNowBtn: HTMLButtonElement | null = $state(null);
 	let isAddOverrideOpen = $state(false);
 	let isPostOptionsOpen = $state(false);
 	let fileRefs = $state<(HTMLInputElement | null)[]>([]);
@@ -3214,14 +3216,6 @@
 
 	let scheduleToggleEl = $state<HTMLButtonElement | null>(null);
 	let destinationsToggleEl = $state<HTMLButtonElement | null>(null);
-	/**
-	 * Focus moves into a popover as it opens, so the keyboard is where the eyes
-	 * are. A button, never a field: a field would raise a phone's keyboard over
-	 * the popover. Tab is left free, since a click outside also closes it.
-	 */
-	function popoverFocus(node: HTMLElement) {
-		node.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-	}
 
 	function clearSelection() {
 		if (!selected.size) return;
@@ -4526,129 +4520,16 @@
 
 					<!-- Sleek Popover Menu -->
 					{#if isAccountsPopoverOpen}
-						<div
-							class="absolute bottom-full left-0 z-40 mb-3 w-72 rounded-[1.5rem] border border-stone-200/80 bg-white p-2 shadow-[0_16px_40px_-12px_rgb(28_25_23/0.15)]"
-							transition:slide={{ duration: 200 }}
-							role="dialog"
-							aria-label="Accounts"
-							use:popoverFocus
-						>
-							<div
-								class="mb-2 flex items-center justify-between border-b border-stone-100 px-3 py-2"
-							>
-								<span class="text-[11px] font-bold tracking-widest text-stone-500 uppercase"
-									>Accounts</span
-								>
-								<button
-									type="button"
-									onclick={clearSelection}
-									disabled={selected.size === 0}
-									class="rounded-md bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-stone-700 transition hover:bg-stone-200 hover:text-stone-900 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-stone-100 disabled:hover:text-stone-700"
-								>
-									Clear all
-								</button>
-							</div>
-
-							<div class="max-h-[40vh] space-y-1 overflow-y-auto px-1 pb-2">
-								{#each sortedConnections as account (account.id)}
-									{@const isSelected = selected.has(account.id)}
-									{@const needsReconnect = account.status && account.status !== 'active'}
-									<div
-										class="group flex w-full items-center gap-1 rounded-xl px-2 py-1.5 transition-colors {isSelected
-											? 'bg-stone-50/80'
-											: 'hover:bg-stone-50/50'}"
-									>
-										<!-- An account that cannot post is never newly picked, but one
-										     already picked stays clickable so it can be unchecked. -->
-										<button
-											type="button"
-											class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-not-allowed disabled:opacity-60"
-											onclick={() => toggleAccountSelection(account.id)}
-											disabled={!!needsReconnect && !isSelected}
-											aria-pressed={isSelected}
-											title={`${platformName(account.platform)}: ${account.displayName || account.handle || ''}`}
-										>
-											<span class="relative shrink-0">
-												<AccountAvatar
-													platform={account.platform}
-													handle={account.handle}
-													displayName={account.displayName}
-													avatarUrl={account.avatarUrl}
-													size={24}
-													title={accountLabel(account.displayName, account.handle) || undefined}
-												/>
-												{#if isSelected && fitErrorPlatforms.has(account.platform)}
-													<span
-														class="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"
-														data-fit="error"
-														aria-hidden="true"
-													></span>
-													<span class="sr-only">(can't take this media)</span>
-												{/if}
-											</span>
-											<span
-												class="min-w-0 flex-1 truncate text-[13px] font-bold {isSelected
-													? 'text-stone-900'
-													: 'text-stone-600'}"
-											>
-												{account.displayName ||
-													displayHandle(account.handle) ||
-													platformName(account.platform)}
-											</span>
-											{#if needsReconnect}
-												<span class="shrink-0 text-[11px] font-bold text-red-500"
-													>needs reconnect</span
-												>
-											{/if}
-											<span
-												aria-hidden="true"
-												class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors {isSelected
-													? 'border-stone-900 bg-stone-900 text-white'
-													: 'border-stone-200 text-transparent'}"
-											>
-												<Check class="h-3 w-3" />
-											</span>
-										</button>
-										<div class="flex shrink-0 items-center gap-2">
-											{#if needsReconnect}
-												<button
-													type="button"
-													onclick={() => void verifyConnection(account.id)}
-													disabled={reconnecting === account.id}
-													class="text-[11px] font-bold text-stone-900 underline"
-												>
-													{reconnecting === account.id ? 'Checking…' : 'Reconnect'}
-												</button>
-											{/if}
-											{#if !needsReconnect && sortedConnections.length > 1}
-												<button
-													type="button"
-													onclick={() => selectOnly(account.id)}
-													title={`Post only to ${account.displayName || account.handle || platformName(account.platform)}`}
-													aria-label={`Select only ${account.displayName || account.handle || platformName(account.platform)}`}
-													class="rounded bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-600 shadow-sm transition hover:bg-stone-300 sm:pointer-events-none sm:opacity-0 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-visible:pointer-events-auto sm:focus-visible:opacity-100"
-												>
-													ONLY
-												</button>
-											{/if}
-										</div>
-									</div>
-								{/each}
-								{#if connections.length === 0}
-									<div class="px-3 py-4 text-center">
-										<p class="text-[13px] font-bold text-stone-900">Connect an account first</p>
-										<p class="mt-1 text-[12px] font-medium text-stone-500">
-											Add one, then come back to write.
-										</p>
-										<a
-											href="/accounts"
-											class="mt-3 inline-flex rounded-full bg-stone-900 px-4 py-2 text-[12px] font-bold text-white"
-											>Open accounts</a
-										>
-									</div>
-								{/if}
-							</div>
-						</div>
+						<AccountPickerPopover
+							accounts={sortedConnections}
+							{selected}
+							{fitErrorPlatforms}
+							{reconnecting}
+							onClear={clearSelection}
+							onToggle={toggleAccountSelection}
+							onSelectOnly={selectOnly}
+							onReconnect={(id) => void verifyConnection(id)}
+						/>
 					{/if}
 				</div>
 
@@ -4689,234 +4570,41 @@
 
 					<!-- Post Confirmation Popover -->
 					{#if isPostConfirmOpen && pendingPublish}
-						<div
-							class="absolute right-0 bottom-full z-40 mb-3 w-64 origin-bottom-right rounded-[1.5rem] border border-stone-200/80 bg-white/95 p-3 text-stone-900 shadow-[0_12px_40px_-12px_rgb(28_25_23/0.15)] backdrop-blur-xl"
-							transition:fly={{ y: 10, duration: 250, opacity: 0 }}
-							role="dialog"
-							aria-label="Confirm post"
-							use:dialogFocus={{
-								onEscape: () => dismissPostConfirm(),
-								// Publishing is not destructive — the draft is saved — so
-								// the confirm button is preferred. It is disabled while
-								// the draft is still being saved, and the action falls
-								// back to the first control that can take focus.
-								initial: publishNowBtn
+						<PublishConfirmPopover
+							{pendingAccounts}
+							{publishReplacesSchedule}
+							unscheduledNames={unscheduledByPublish.map(destinationName)}
+							saving={pendingPublish.saving}
+							canConfirm={Boolean(pendingPublish.draftId)}
+							{skipAsk}
+							onConfirm={confirmPublish}
+							onDismiss={() => dismissPostConfirm()}
+							onToggleSkipAsk={(checked) => {
+								skipAsk = checked;
+								setLocalFlag(SKIP_ASK_KEY, skipAsk);
 							}}
-						>
-							<div class="px-2 pt-2 pb-4 text-center">
-								<h4 class="mb-1 text-[14px] font-extrabold text-stone-900">Confirm post</h4>
-								<p class="text-[12px] font-medium text-stone-500">
-									Publishing to {pendingAccounts.length}
-									{pendingAccounts.length === 1 ? 'account' : 'accounts'}{publishReplacesSchedule
-										? ' now instead of at the scheduled time'
-										: ''}.
-								</p>
-								{#if unscheduledByPublish.length}
-									<p
-										data-testid="publish-unschedules"
-										class="mt-1 text-[12px] font-medium text-amber-700"
-									>
-										{unscheduledByPublish.map(destinationName).join(', ')}
-										{unscheduledByPublish.length === 1 ? 'is' : 'are'} unchecked, so
-										{unscheduledByPublish.length === 1 ? 'it' : 'they'} will be unscheduled.
-									</p>
-								{/if}
-							</div>
-
-							<div
-								class="mb-4 flex justify-center -space-x-2"
-								data-testid="publish-confirm-destinations"
-							>
-								{#each pendingAccounts as account (account.id)}
-									<div
-										class="relative flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-stone-50 shadow-sm"
-										title="{platformName(account.platform)}: {account.displayName ||
-											account.handle}"
-									>
-										<SocialIcon
-											platform={account.platform}
-											className={`h-3.5 w-3.5 ${platformColorClass(account.platform)}`}
-										/>
-									</div>
-								{/each}
-							</div>
-
-							<button
-								type="button"
-								bind:this={publishNowBtn}
-								data-testid="confirm-dialog-ok"
-								class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white shadow-sm transition-all hover:bg-stone-800 disabled:opacity-60"
-								disabled={pendingPublish?.saving || !pendingPublish?.draftId}
-								onclick={confirmPublish}
-							>
-								{pendingPublish?.saving ? 'Saving…' : 'Publish now'}
-								<Send class="h-3.5 w-3.5" />
-							</button>
-							<button
-								type="button"
-								class="mt-1 w-full rounded-full py-1.5 text-[12px] font-bold text-stone-500 transition-colors hover:text-stone-900"
-								onclick={() => dismissPostConfirm()}
-							>
-								Keep editing
-							</button>
-							<label
-								class="mt-1 flex items-center justify-center gap-1.5 text-[11px] font-medium text-stone-500"
-							>
-								<input
-									type="checkbox"
-									checked={skipAsk}
-									onchange={(e) => {
-										skipAsk = e.currentTarget.checked;
-										setLocalFlag(SKIP_ASK_KEY, skipAsk);
-									}}
-								/>
-								Publish without asking next time
-							</label>
-						</div>
+						/>
 					{/if}
 
 					<!-- Schedule Popover -->
 					{#if scheduleOpen}
-						<div
-							data-testid="schedule-panel"
-							class="absolute right-0 bottom-full z-40 mb-3 w-72 origin-bottom-right rounded-[1.5rem] border border-stone-200/80 bg-white/95 p-3 text-stone-900 shadow-[0_12px_40px_-12px_rgb(28_25_23/0.15)] backdrop-blur-xl"
-							transition:fly={{ y: 10, duration: 250, opacity: 0 }}
-							role="dialog"
-							aria-label="Schedule post"
-							use:popoverFocus
-						>
-							<div class="flex items-center gap-2 px-2 pt-2 pb-3">
-								<Calendar class="h-4 w-4 text-stone-900" />
-								<h4 class="text-[14px] font-extrabold text-stone-900">
-									{hasSchedule ? 'Reschedule' : 'Schedule post'}
-								</h4>
-							</div>
-
-							<div class="mx-1 mb-4 flex rounded-lg bg-stone-100 p-1">
-								<button
-									type="button"
-									class="flex-1 rounded-md py-1.5 text-[12px] font-bold transition-colors {scheduleMode ===
-									'relative'
-										? 'bg-white text-stone-900 shadow-sm'
-										: 'text-stone-500 hover:text-stone-900'}"
-									onclick={() => {
-										scheduleMode = 'relative';
-										scheduleTouched = true;
-										applyRelativeFields();
-									}}
-								>
-									Relative
-								</button>
-								<button
-									type="button"
-									class="flex-1 rounded-md py-1.5 text-[12px] font-bold transition-colors {scheduleMode ===
-									'absolute'
-										? 'bg-white text-stone-900 shadow-sm'
-										: 'text-stone-500 hover:text-stone-900'}"
-									onclick={() => {
-										scheduleMode = 'absolute';
-									}}
-								>
-									Specific date
-								</button>
-							</div>
-
-							{#if scheduleMode === 'relative'}
-								<div class="mb-4 flex flex-col gap-2 px-1" data-testid="schedule-offsets">
-									<span class="text-[10px] font-bold tracking-widest text-stone-500 uppercase"
-										>Publish in</span
-									>
-									<label class="flex items-center gap-2">
-										<input
-											type="number"
-											min="1"
-											data-testid="schedule-offset-value"
-											aria-label="Publish in amount"
-											bind:value={relativeValue}
-											oninput={() => {
-												scheduleTouched = true;
-												applyRelativeFields();
-											}}
-											class="w-20 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-center text-[13px] font-bold text-stone-900 transition-colors focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
-										/>
-										<select
-											data-testid="schedule-offset-unit"
-											aria-label="Publish in unit"
-											bind:value={relativeUnit}
-											onchange={() => {
-												scheduleTouched = true;
-												applyRelativeFields();
-											}}
-											class="flex-1 appearance-none rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-[13px] font-bold text-stone-900 transition-colors focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
-										>
-											<option value="mins">Minutes</option>
-											<option value="hours">Hours</option>
-											<option value="days">Days</option>
-										</select>
-									</label>
-								</div>
-							{:else}
-								<div class="mb-4 flex flex-col gap-2 px-1">
-									<span class="text-[10px] font-bold tracking-widest text-stone-500 uppercase"
-										>Publish at ({tzShort})</span
-									>
-									<!-- At the 16px a touch screen needs, the two pickers no longer fit
-									     side by side in the popover. -->
-									<div class="flex gap-2 pointer-coarse:flex-col">
-										<div class="flex-1">
-											<input
-												type="date"
-												data-testid="schedule-date"
-												bind:value={schedDate}
-												oninput={() => (scheduleTouched = true)}
-												min={minSchedDate}
-												aria-label="Schedule date"
-												class="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-[13px] font-bold text-stone-900 transition-colors focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
-											/>
-										</div>
-										<div class="flex-1">
-											<input
-												type="time"
-												data-testid="schedule-time"
-												bind:value={schedTime}
-												oninput={() => (scheduleTouched = true)}
-												min={schedDate === minSchedDate
-													? minScheduleDatetime(new Date(clock)).slice(11, 16)
-													: undefined}
-												aria-label="Schedule time"
-												class="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-[13px] font-bold text-stone-900 transition-colors focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
-											/>
-										</div>
-									</div>
-								</div>
-							{/if}
-
-							{#if scheduleInPast}
-								<p
-									data-testid="schedule-past"
-									class="mb-3 px-2 text-center text-[12px] font-bold text-amber-700"
-								>
-									Pick a time in the future
-								</p>
-							{:else if schedulePreview}
-								<p
-									data-testid="schedule-preview"
-									class="mb-3 px-2 text-center text-[12px] font-bold text-stone-500"
-								>
-									Will publish {schedulePreview}
-								</p>
-							{/if}
-
-							<button
-								type="button"
-								data-testid="schedule-confirm"
-								class="w-full cursor-pointer rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white shadow-sm transition-all hover:bg-stone-800 disabled:opacity-60"
-								disabled={publishing || unscheduling || scheduleInPast}
-								onclick={() => void onSchedule()}
-							>
-								{hasSchedule ? 'Update schedule' : 'Confirm schedule'}
-							</button>
-						</div>
+						<SchedulePopover
+							{hasSchedule}
+							bind:scheduleMode
+							bind:relativeValue
+							bind:relativeUnit
+							bind:schedDate
+							bind:schedTime
+							{minSchedDate}
+							{tzShort}
+							{clock}
+							{scheduleInPast}
+							{schedulePreview}
+							disabled={publishing || unscheduling}
+							onTouch={() => (scheduleTouched = true)}
+							onApplyRelative={applyRelativeFields}
+							onConfirm={() => void onSchedule()}
+						/>
 					{/if}
 				</div>
 			</div>
