@@ -49,18 +49,22 @@ npx @modelcontextprotocol/inspector --cli "https://cogsend.example.com/api/mcp" 
 
 ## Tools
 
-| Tools                                                                                                                                                                                                         | Key needed   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `list_connections`, `list_drafts`, `get_draft`, `list_queue`, `validate_post`                                                                                                                                 | Read-only    |
-| `create_draft`, `update_draft`, `duplicate_draft`, `delete_draft`, `set_draft_variant`, `delete_draft_variant`, `schedule_draft`, `reschedule_delivery`, `cancel_delivery`, `publish_draft`, `retry_delivery` | Read + write |
+| Tools                                                                                                                                                                                                                                                                    | Key needed   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| `list_connections`, `list_drafts`, `get_draft`, `list_queue`, `validate_post`, `list_media`, `get_draft_share`, `get_insights`                                                                                                                                           | Read-only    |
+| `create_draft`, `update_draft`, `duplicate_draft`, `delete_draft`, `set_draft_variant`, `delete_draft_variant`, `reuse_media`, `create_draft_share`, `revoke_draft_share`, `schedule_draft`, `reschedule_delivery`, `cancel_delivery`, `publish_draft`, `retry_delivery` | Read + write |
 
-Media, settings, insights, account and provider management, key management, scheduler administration and the internal publish endpoint are not exposed, and neither are prompts, resources or sampling.
+Media uploads, settings, account and provider management, key management, scheduler administration and the internal publish endpoint are not exposed, and neither are prompts, resources or sampling. Existing media already attached to your posts can be listed with `list_media` and attached to another draft with `reuse_media`.
+
+## Agent skill
+
+This repository ships an agent skill at `.agents/skills/cogsend/SKILL.md` for coding agents that load skills automatically (such as Codex, Cursor, OpenCode and Gemini CLI). It documents the MCP workflows, safety rules and REST API fallback.
 
 ## Before an agent publishes
 
-`publish_draft` and `retry_delivery` post to real accounts. Set your client to ask before it runs tools that write or publish, and check the content, the accounts and the timing before you approve one.
+`publish_draft` and `retry_delivery` post to real accounts, and `create_draft_share` makes a draft readable without signing in to anyone with its link. Set your client to ask before it runs tools that write or publish, and check the content, the accounts and the timing before you approve one.
 
-CogSend marks `update_draft`, `set_draft_variant`, `delete_draft`, `delete_draft_variant`, `publish_draft`, `schedule_draft`, `cancel_delivery`, `retry_delivery` and `reschedule_delivery` as destructive, and `publish_draft` and `retry_delivery` as reaching outside CogSend. Those marks are hints: only the client can stop and ask, and CogSend has no preview step of its own before a tool runs.
+CogSend marks `update_draft`, `set_draft_variant`, `delete_draft`, `delete_draft_variant`, `reuse_media`, `create_draft_share`, `revoke_draft_share`, `publish_draft`, `schedule_draft`, `cancel_delivery`, `retry_delivery` and `reschedule_delivery` as destructive, and `publish_draft` and `retry_delivery` as reaching outside CogSend. Those marks are hints: only the client can stop and ask, and CogSend has no preview step of its own before a tool runs.
 
 ## How requests work
 
