@@ -151,11 +151,18 @@ describe('release bundle', () => {
 		expect(parseManifest(new Uint8Array(manifestBytes(noMain)))).toBeNull();
 	});
 
-	it('hashes with the blake3 wrangler itself uses', () => {
-		const ours = JSON.parse(readFileSync('package.json', 'utf8')).devDependencies['blake3-wasm'];
-		const wranglers = JSON.parse(readFileSync('node_modules/wrangler/package.json', 'utf8'))
-			.dependencies['blake3-wasm'];
-		expect(ours).toBe(wranglers);
+	it('hashes assets the same way wrangler does', async () => {
+		const { createFileHasher } = await import('@cloudflare/workers-utils/asset-hash');
+		const wranglerHash = await createFileHasher();
+		for (const rel of [
+			'_app/immutable/start.abc.js',
+			'_app/version.json',
+			'robots.txt',
+			'icon.png'
+		]) {
+			const file = join(dir, 'assets', rel);
+			expect(assetHash(readFileSync(file), file)).toBe(wranglerHash(file));
+		}
 	});
 
 	it("requires the same bindings the app treats as CogSend's own", () => {
