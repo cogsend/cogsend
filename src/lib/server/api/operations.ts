@@ -28,7 +28,7 @@ import {
 	publishTargets
 } from '#lib/server/db/schema.js';
 import { batchQueries, chunkIds, first, newId, parseJson } from '#lib/server/db/client.js';
-import { serializeDraft, serializeVariant } from '#lib/server/serialize.js';
+import { serializeDraft, serializeMedia, serializeVariant } from '#lib/server/serialize.js';
 import {
 	MAX_VARIANT_OPTIONS_LENGTH,
 	parseDraftBody,
@@ -66,7 +66,28 @@ import {
 	type ImageResizer,
 	type StoredImageMeta
 } from '#lib/server/media.js';
-import { keysUsedOnlyBy } from '#lib/server/draft-media.js';
+import {
+	cardRoomCheck,
+	cleanAltText,
+	keysUsedOnlyBy,
+	parseSegmentIndex
+} from '#lib/server/draft-media.js';
+import { hasGoneOut, shareLifetimeMs, sharePath, SHARE_MAX_DAYS } from '#lib/domain/draft-share.js';
+import { parseTimeZone } from '#lib/domain/time-zone.js';
+import {
+	createShare,
+	currentShare,
+	revokeShare,
+	type ShareLink
+} from '#lib/server/draft-shares.js';
+import { loadInsights } from '#lib/server/insights-report.js';
+import {
+	LIBRARY_PAGE_LIMIT,
+	LIBRARY_PAGE_MAX_LIMIT,
+	listMediaLibrary,
+	newestUseOf,
+	parseLibraryCursor
+} from '#lib/server/media-library.js';
 import { STALE_CLAIM_MS } from '#lib/domain/due-jobs.js';
 import { ApiOperationError } from '#lib/server/api/operation-error.js';
 import {
@@ -1034,4 +1055,153 @@ export async function deleteDraft(ctx: OperationContext, userId: string, draftId
 
 export function listQueue(ctx: OperationContext, userId: string, limit: number) {
 	return loadQueueList(ctx.db, userId, limit);
+}
+
+export async function listMedia(
+	ctx: OperationContext,
+	userId: string,
+	input: { limit?: number; before?: string | null } = {}
+) {
+	const rawLimit = input.limit ?? LIBRARY_PAGE_LIMIT;
+	const limit = Math.min(LIBRARY_PAGE_MAX_LIMIT, Math.max(1, Math.floor(rawLimit)));
+	const before = parseLibraryCursor(input.before);
+	return listMediaLibrary(ctx.db, userId, { limit, before });
+}
+
+const REUSE_NOT_FOUND = 'File not found in your posts';
+
+export async function reuseDraftMedia(
+	ctx: OperationContext,
+	userId: string,
+	draftId: string,
+	input: { storageKey?: unknown; segmentIndex?: unknown; altText?: unknown }
+) {
+	if (typeof input.storageKey !== 'string' || !input.storageKey) {
+		invalid('storageKey required');
+	}
+	const draft = await first(
+		ctx.db
+			.select()
+			.from(drafts)
+			.where(and(eq(drafts.id, draftId), eq(drafts.userId, userId)))
+	);
+	if (!draft) invalid('Not found', 404);
+	const targets = await ctx.db
+		.select()
+		.from(publishTargets)
+		.where(eq(publishTargets.draftId, draftId));
+	const blocked = draftEditBlock(targets);
+	if (blocked) invalid(blocked, 409);
+
+	const source = await newestUseOf(ctx.db, userId, input.storageKey);
+	if (!source) invalid(REUSE_NOT_FOUND, 404);
+	try {
+		assertSafeStorageKey(source.storageKey);
+	} catch {
+		invalid(REUSE_NOT_FOUND, 404);
+	}
+	const segmentIndex = parseSegmentIndex(input.segmentIndex);
+	const video = (source.mime || '').toLowerCase().startsWith('video/');
+	const problem = await cardRoomCheck(ctx.db, draft, segmentIndex, {
+		video,
+		storesFile: false,
+		size: source.size
+	});
+	if (problem) invalid(problem.message, problem.status);
+
+	const stored = async () => !ctx.media.size || (await ctx.media.size(source.storageKey)) !== null;
+	if (!(await stored())) invalid('This file is no longer stored', 404);
+
+	const siblings = await ctx.db
+		.select({ id: draftMedia.id })
+		.from(draftMedia)
+		.where(and(eq(draftMedia.draftId, draftId), eq(draftMedia.segmentIndex, segmentIndex)));
+	const [media] = await ctx.db
+		.insert(draftMedia)
+		.values({
+			id: newId(),
+			draftId,
+			storageKey: source.storageKey,
+			mime: source.mime,
+			size: source.size,
+			width: source.width,
+			height: source.height,
+			metaJson: source.metaJson,
+			altText: input.altText === undefined ? source.altText : cleanAltText(input.altText),
+			sortOrder: siblings.length,
+			segmentIndex,
+			createdAt: new Date()
+		})
+		.returning();
+	// The last other post using the file may have been deleted while this
+	// one was attaching it, taking the file along; do not keep a row that
+	// points at nothing.
+	if (!(await stored())) {
+		await ctx.db.delete(draftMedia).where(eq(draftMedia.id, media.id));
+		invalid('This file was deleted while it was being attached', 409);
+	}
+	return { media: serializeMedia(media) };
+}
+
+function presentShare(appUrl: string, link: ShareLink | null) {
+	if (!link) return { share: null };
+	return {
+		share: {
+			url: `${appUrl.replace(/\/$/, '')}${sharePath(link.token)}`,
+			expiresAt: link.expiresAt
+		}
+	};
+}
+
+async function assertOwnsDraft(ctx: OperationContext, draftId: string, userId: string) {
+	const row = await first(
+		ctx.db
+			.select({ id: drafts.id })
+			.from(drafts)
+			.where(and(eq(drafts.id, draftId), eq(drafts.userId, userId)))
+	);
+	if (!row) invalid('Not found', 404);
+}
+
+export async function getDraftShare(ctx: OperationContext, userId: string, draftId: string) {
+	await assertOwnsDraft(ctx, draftId, userId);
+	const link = await currentShare(ctx.db, ctx.env.APP_ENCRYPTION_KEY, draftId);
+	return presentShare(ctx.env.APP_URL, link);
+}
+
+export async function createDraftShare(
+	ctx: OperationContext,
+	userId: string,
+	draftId: string,
+	input: { expiresInDays?: unknown } = {}
+) {
+	const lifetime = shareLifetimeMs(input.expiresInDays ?? undefined);
+	if (lifetime === null) {
+		invalid(`expiresInDays must be a whole number from 1 to ${SHARE_MAX_DAYS}`);
+	}
+	await assertOwnsDraft(ctx, draftId, userId);
+	const targets = await ctx.db
+		.select({ status: publishTargets.status, remotePostId: publishTargets.remotePostId })
+		.from(publishTargets)
+		.where(eq(publishTargets.draftId, draftId));
+	if (hasGoneOut(targets)) invalid('Already published — nothing left to preview', 409);
+	const link = await createShare(ctx.db, ctx.env.APP_ENCRYPTION_KEY, draftId, lifetime);
+	return presentShare(ctx.env.APP_URL, link);
+}
+
+export async function revokeDraftShare(ctx: OperationContext, userId: string, draftId: string) {
+	await assertOwnsDraft(ctx, draftId, userId);
+	await revokeShare(ctx.db, draftId);
+	return { share: null };
+}
+
+export async function getInsights(
+	ctx: OperationContext,
+	userId: string,
+	input: { days?: string | number | null; tz?: string | null } = {},
+	fallbackTimeZone?: string | null
+) {
+	const zone = parseTimeZone(input.tz) ?? fallbackTimeZone;
+	const daysRaw = input.days === undefined || input.days === null ? null : String(input.days);
+	return loadInsights(ctx.db, userId, daysRaw, zone);
 }

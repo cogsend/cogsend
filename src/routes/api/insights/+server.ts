@@ -1,7 +1,6 @@
 import type { RequestHandler } from './$types';
+import { getInsights } from '#lib/server/api/operations.js';
 import { handleError, ok } from '#lib/server/http.js';
-import { parseTimeZone } from '#lib/domain/time-zone.js';
-import { loadInsights } from '#lib/server/insights-report.js';
 import { requireScope, requireUser } from '#lib/server/require.js';
 
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -10,8 +9,14 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		requireScope(locals, 'read');
 		// The page sends the browser's zone, so days are the viewer's own even
 		// before the stored zone has caught up with it.
-		const zone = parseTimeZone(url.searchParams.get('tz')) ?? user.timezone;
-		return ok(await loadInsights(locals.db, user.id, url.searchParams.get('days'), zone));
+		return ok(
+			await getInsights(
+				locals,
+				user.id,
+				{ days: url.searchParams.get('days'), tz: url.searchParams.get('tz') },
+				user.timezone
+			)
+		);
 	} catch (err) {
 		return handleError(err);
 	}

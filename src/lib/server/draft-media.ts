@@ -83,7 +83,7 @@ export async function ownDraft(locals: App.Locals, id: string, userId: string) {
  * those is attached at publish.
  */
 export async function segmentProblem(
-	locals: App.Locals,
+	locals: Pick<App.Locals, 'db'>,
 	draft: { id: string; baseBody: string | null },
 	segmentIndex: number
 ): Promise<string | null> {
@@ -136,6 +136,41 @@ export async function overUserFileCap(
 const isVideoRow = (m: { mime: string | null }) =>
 	(m.mime || '').toLowerCase().startsWith('video/');
 
+export async function cardRoomCheck(
+	db: App.Locals['db'],
+	draft: { id: string; baseBody: string | null; userId: string },
+	segmentIndex: number,
+	adding: { video: boolean; storesFile: boolean; size?: number }
+): Promise<{ message: string; status: number } | null> {
+	const problem = await segmentProblem({ db }, draft, segmentIndex);
+	if (problem) return { message: problem, status: 400 };
+	const existing = await db.select().from(draftMedia).where(eq(draftMedia.draftId, draft.id));
+	if (existing.length + 1 > MAX_FILES_PER_DRAFT) {
+		return { message: `Max ${MAX_FILES_PER_DRAFT} files per draft`, status: 413 };
+	}
+	if (!adding.video && adding.size) {
+		const existingImageBytes = existing
+			.filter((m) => !isVideoRow(m))
+			.reduce((sum, m) => sum + (m.size ?? 0), 0);
+		if (existingImageBytes + adding.size > MAX_DRAFT_MEDIA_BYTES) {
+			return { message: 'Draft image total exceeds 48MB', status: 413 };
+		}
+	}
+	if (adding.storesFile && (await overUserFileCap(db, draft.userId, 1))) {
+		return { message: `Max ${MAX_FILES_PER_USER} files per account`, status: 413 };
+	}
+	const onSegment = existing.filter((m) => (m.segmentIndex ?? 0) === segmentIndex);
+	if (onSegment.length >= MAX_IMAGES_PER_SEGMENT) {
+		return { message: `Max ${MAX_IMAGES_PER_SEGMENT} images per post`, status: 400 };
+	}
+	const videos = onSegment.filter(isVideoRow).length;
+	const images = onSegment.length - videos;
+	const mix = adding.video
+		? videoMixProblem(videos + 1, images)
+		: videoMixProblem(videos, images + 1);
+	return mix ? { message: mix, status: 400 } : null;
+}
+
 /**
  * Every check one more attachment on `segmentIndex` must pass: the card
  * exists, the draft has room, the account has room for a file that is stored
@@ -147,36 +182,8 @@ export async function cardRoomProblem(
 	segmentIndex: number,
 	adding: { video: boolean; storesFile: boolean; size?: number }
 ): Promise<Response | null> {
-	const problem = await segmentProblem(locals, draft, segmentIndex);
-	if (problem) return fail(problem, 400);
-	const existing = await locals.db
-		.select()
-		.from(draftMedia)
-		.where(eq(draftMedia.draftId, draft.id));
-	if (existing.length + 1 > MAX_FILES_PER_DRAFT) {
-		return fail(`Max ${MAX_FILES_PER_DRAFT} files per draft`, 413);
-	}
-	if (!adding.video && adding.size) {
-		const existingImageBytes = existing
-			.filter((m) => !isVideoRow(m))
-			.reduce((sum, m) => sum + (m.size ?? 0), 0);
-		if (existingImageBytes + adding.size > MAX_DRAFT_MEDIA_BYTES) {
-			return fail('Draft image total exceeds 48MB', 413);
-		}
-	}
-	if (adding.storesFile && (await overUserFileCap(locals.db, draft.userId, 1))) {
-		return fail(`Max ${MAX_FILES_PER_USER} files per account`, 413);
-	}
-	const onSegment = existing.filter((m) => (m.segmentIndex ?? 0) === segmentIndex);
-	if (onSegment.length >= MAX_IMAGES_PER_SEGMENT) {
-		return fail(`Max ${MAX_IMAGES_PER_SEGMENT} images per post`);
-	}
-	const videos = onSegment.filter(isVideoRow).length;
-	const images = onSegment.length - videos;
-	const mix = adding.video
-		? videoMixProblem(videos + 1, images)
-		: videoMixProblem(videos, images + 1);
-	return mix ? fail(mix) : null;
+	const problem = await cardRoomCheck(locals.db, draft, segmentIndex, adding);
+	return problem ? fail(problem.message, problem.status) : null;
 }
 
 /**
