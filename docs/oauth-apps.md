@@ -1,18 +1,19 @@
 # OAuth apps and platform limits
 
-Mastodon, Bluesky and Telegram connect with what you already have. LinkedIn, Threads, Instagram, Facebook and X need an app registered at the provider first, because they issue the client id and secret the Worker uses. If you would rather not register apps, the optional [Zernio provider](zernio.md) publishes to those platforms through Zernio's own.
+Mastodon, Bluesky and Telegram connect with what you already have. LinkedIn, Threads, Instagram, Facebook, YouTube and X need an app registered at the provider first, because they issue the client id and secret the Worker uses. If you would rather not register apps, the optional [Zernio provider](zernio.md) publishes to those platforms through Zernio's own.
 
 ## OAuth app setup
 
 Each one is the same three steps: create the app, add the redirect URI, give CogSend the app's credentials. The accounts dialog walks through all three: pick a platform marked **Needs setup** and it shows this instance's exact redirect URI and a form for the credentials.
 
-| Platform  | Where                                                                 | Redirect URI                                   | Worker secrets                                 |
-| --------- | --------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
-| LinkedIn  | [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps) | `{APP_URL}/api/connections/linkedin/callback`  | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
-| Threads   | [Meta for Developers](https://developers.facebook.com/apps/)          | `{APP_URL}/api/connections/threads/callback`   | `THREADS_APP_ID`, `THREADS_APP_SECRET`         |
-| Instagram | [Meta for Developers](https://developers.facebook.com/apps/)          | `{APP_URL}/api/connections/instagram/callback` | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`     |
-| Facebook  | [Meta for Developers](https://developers.facebook.com/apps/)          | `{APP_URL}/api/connections/facebook/callback`  | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`       |
-| X         | [X Developer Portal](https://developer.x.com/en/portal/dashboard)     | `{APP_URL}/api/connections/x/callback`         | `X_CLIENT_ID`, `X_CLIENT_SECRET`               |
+| Platform  | Where                                                                     | Redirect URI                                   | Worker secrets                                 |
+| --------- | ------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
+| LinkedIn  | [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps)     | `{APP_URL}/api/connections/linkedin/callback`  | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
+| Threads   | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/threads/callback`   | `THREADS_APP_ID`, `THREADS_APP_SECRET`         |
+| Instagram | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/instagram/callback` | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`     |
+| Facebook  | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/facebook/callback`  | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`       |
+| YouTube   | [Google Cloud Console](https://console.cloud.google.com/apis/credentials) | `{APP_URL}/api/connections/youtube/callback`   | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`   |
+| X         | [X Developer Portal](https://developer.x.com/en/portal/dashboard)         | `{APP_URL}/api/connections/x/callback`         | `X_CLIENT_ID`, `X_CLIENT_SECRET`               |
 
 The last step works three ways:
 
@@ -111,6 +112,22 @@ Facebook only lets Pages post through its API; personal profiles cannot be conne
 
 CogSend exchanges your login for never-expiring Page access tokens. If you manage multiple Pages, you can pick which ones to connect after signing in.
 
+### YouTube
+
+YouTube posts require a single video (no images); vertical videos up to 3 minutes are automatically published as Shorts.
+
+1. Create or open a project in the [Google Cloud Console](https://console.cloud.google.com/apis/credentials) and enable the **YouTube Data API v3**.
+2. Configure the **OAuth consent screen** (while in testing, add your Google account under **Test users**).
+3. Under **Credentials → Create Credentials → OAuth client ID**, choose **Web application** and add the redirect URI under **Authorized redirect URIs**.
+4. Copy the **Client ID** and **Client secret**.
+5. Give CogSend the credentials in the accounts dialog, or set the secrets:
+
+   ```sh
+   npm run secrets:put YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET
+   ```
+
+CogSend requests offline access and refreshes the access token automatically when publishing or pressing **Check**.
+
 ### X
 
 1. Create a Project and an App in the [X Developer Portal](https://developer.x.com/en/portal/dashboard).
@@ -143,6 +160,7 @@ Without these, those platforms are listed in the accounts dialog with a **Needs 
 | Threads   | OAuth (`threads_basic threads_content_publish` `threads_manage_replies`) | 500, max 5 links                             | 4 uploadable, 10 allowed, 8MB JPEG/PNG                    | up to 5 min, 1GB                             | yes                          |
 | Instagram | OAuth (`instagram_business_basic instagram_business_content_publish`)    | 2200, max 30 hashtags                        | required: 1 to 10, 8MB JPEG (PNG and WebP sent as a copy) | a Reel on its own: 3 s to 15 min, 300MB      | no — flattened into one post |
 | Facebook  | OAuth (`pages_show_list pages_read_engagement pages_manage_posts`)       | 63206                                        | 10, 10MB                                                  | up to 4 h, 300MB                             | no — flattened into one post |
+| YouTube   | OAuth (`youtube.upload youtube.readonly`)                                | 5000 (title max 100)                         | none (video only)                                         | required: up to 12 h, 300MB                  | no — flattened into one post |
 | X         | OAuth 2.0 + PKCE                                                         | 280 (25,000 with a paid plan), max 1 cashtag | 4, 5MB (15MB GIF)                                         | 0.5 s to 2:20 (longer with X Premium), 512MB | yes                          |
 | Telegram  | Bot token (`@BotFather`) + channel/chat ID                               | 4096 (1024 with media)                       | 10, 10MB                                                  | 50MB                                         | no — flattened into one post |
 
