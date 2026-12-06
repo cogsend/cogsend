@@ -16,6 +16,7 @@ import {
 	validateLinkedinText,
 	validateMastodonText,
 	validateInstagramText,
+	validateTelegramText,
 	validateThreadsText,
 	validateXText
 } from '#lib/domain/validation/text.js';
@@ -136,7 +137,8 @@ export function validatePost(input: {
 		linkedin = validateLinkedinText(text),
 		threads = validateThreadsText(text),
 		instagram = validateInstagramText(text),
-		x = validateXText(text);
+		x = validateXText(text),
+		telegram = validateTelegramText(text);
 	const issues =
 		platform && isPlatformId(platform)
 			? getProvider(platform).validate({ text }, { maxCharacters })
@@ -150,6 +152,7 @@ export function validatePost(input: {
 		threads,
 		instagram,
 		x,
+		telegram,
 		issues
 	};
 }

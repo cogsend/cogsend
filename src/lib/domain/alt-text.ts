@@ -28,6 +28,8 @@ export type AltDestination = { platform: PlatformId; viaZernio: boolean };
 export function altReaches(destination: AltDestination, kind: AltKind): boolean {
 	if (destination.viaZernio) return true;
 	switch (destination.platform) {
+		case 'telegram':
+			return false;
 		case 'linkedin':
 		case 'instagram':
 			return kind === 'image';

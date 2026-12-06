@@ -706,6 +706,13 @@
 	// profile name there so the filter never shows an address.
 	function accountFilterLabel(account: AccountOption): string {
 		if (account.platform === 'linkedin') return account.displayName?.trim() || 'LinkedIn';
+		if (
+			account.platform === 'telegram' &&
+			account.displayName?.trim() &&
+			(!account.handle || /^-?\d+$/.test(account.handle))
+		) {
+			return account.displayName.trim();
+		}
 		return account.handle ? displayHandle(account.handle) : platformName(account.platform);
 	}
 

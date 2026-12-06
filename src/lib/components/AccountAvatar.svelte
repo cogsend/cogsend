@@ -39,7 +39,8 @@
 		linkedin: '#0a66c2',
 		threads: '#000000',
 		instagram: '#e4405f',
-		x: '#000000'
+		x: '#000000',
+		telegram: '#26a5e4'
 	};
 	const badgeLabel: Record<string, string> = {
 		bluesky: 'Bluesky',
@@ -47,7 +48,8 @@
 		linkedin: 'LinkedIn',
 		threads: 'Threads',
 		instagram: 'Instagram',
-		x: 'X'
+		x: 'X',
+		telegram: 'Telegram'
 	};
 	const bg = $derived(badgeBg[platform] ?? '#6b7280');
 	const label = $derived(badgeLabel[platform] ?? platform);

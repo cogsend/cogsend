@@ -111,6 +111,8 @@
 	let appFormError = $state<string | null>(null);
 	let handle = $state('');
 	let appPassword = $state('');
+	let telegramBotToken = $state('');
+	let telegramChatId = $state('');
 	let instanceUrl = $state('');
 	let msg = $state<string | null>(null);
 	// svelte-ignore state_referenced_locally
@@ -138,7 +140,7 @@
 	let pendingDisconnect = $state<{ id: string; label: string } | null>(null);
 	let disconnectBusy = $state(false);
 	let showConnectDialog = $state(false);
-	let modalForm = $state<'none' | 'bluesky' | 'mastodon' | 'zernio'>('none');
+	let modalForm = $state<'none' | 'bluesky' | 'mastodon' | 'telegram' | 'zernio'>('none');
 	// Set when the picked platform has no credentials on this deployment: the
 	// dialog shows its setup steps instead of a request that can only fail.
 	let setupPanel = $state<OAuthPlatformId | null>(null);
@@ -193,6 +195,12 @@
 			name: 'Bluesky',
 			description: 'Connect with handle + app password',
 			form: 'bluesky' as const
+		},
+		{
+			id: 'telegram',
+			name: 'Telegram',
+			description: 'Connect a channel with a bot token',
+			form: 'telegram' as const
 		}
 	];
 
@@ -257,6 +265,30 @@
 			if (!res.ok) throw new Error(payload.error || 'Failed');
 			msg = `Connected Bluesky as ${payload.connection.handle}`;
 			appPassword = '';
+			closeConnectDialog();
+			await load();
+		} catch (e) {
+			report(humanizeError(e instanceof Error ? e.message : 'Failed'));
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function connectTelegram(e: Event) {
+		e.preventDefault();
+		loading = true;
+		clearErrors();
+		msg = null;
+		try {
+			const res = await fetch('/api/connections/telegram', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ botToken: telegramBotToken, chatId: telegramChatId })
+			});
+			const payload = await res.json();
+			if (!res.ok) throw new Error(payload.error || 'Failed');
+			msg = `Connected Telegram as ${payload.connection.displayName || payload.connection.handle}`;
+			telegramBotToken = '';
 			closeConnectDialog();
 			await load();
 		} catch (e) {
@@ -482,6 +514,7 @@
 
 	function clearDialogSecrets() {
 		appPassword = '';
+		telegramBotToken = '';
 		zernioApiKey = '';
 		appForm = {};
 		appFormError = null;
@@ -554,6 +587,13 @@
 			appPassword = '';
 			openConnectDialog();
 			modalForm = 'bluesky';
+			return;
+		}
+		if (account.platform === 'telegram') {
+			telegramChatId = account.handle ?? '';
+			telegramBotToken = '';
+			openConnectDialog();
+			modalForm = 'telegram';
 			return;
 		}
 		if (account.platform === 'mastodon') {
@@ -1318,6 +1358,55 @@
 						disabled={loading}
 						class="w-full rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white transition-all hover:bg-stone-800 disabled:opacity-50"
 						>{loading ? 'Connecting…' : 'Connect Bluesky'}</button
+					>
+				</form>
+			{:else if modalForm === 'telegram'}
+				<form onsubmit={connectTelegram} class="space-y-3">
+					<button
+						type="button"
+						onclick={backToPlatforms}
+						class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
+						>← All platforms</button
+					>
+					<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">Telegram</h3>
+					<ol class="list-decimal space-y-1 pl-4 text-xs font-medium text-stone-500">
+						<li>
+							Message <a
+								href="https://t.me/BotFather"
+								target="_blank"
+								rel="noreferrer"
+								class="underline">@BotFather</a
+							>
+							on Telegram and run <code class="font-mono">/newbot</code> to get a bot token.
+						</li>
+						<li>Add the bot as an administrator of your channel with Post Messages permission.</li>
+						<li>Paste the bot token and your channel @username (or numeric chat ID) below.</li>
+					</ol>
+					<input
+						type="text"
+						placeholder="@mychannel or -1001234567890"
+						aria-label="Telegram channel or chat ID"
+						bind:value={telegramChatId}
+						class="w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5 text-sm font-bold text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
+						required
+					/>
+					<input
+						type="password"
+						placeholder="Bot token (123456789:ABC…)"
+						aria-label="Telegram bot token"
+						bind:value={telegramBotToken}
+						class="w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5 text-sm font-bold text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
+						required
+						autocomplete="off"
+					/>
+					{#if dialogErr}
+						<p class="text-sm text-red-600" role="alert">{dialogErr}</p>
+					{/if}
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white transition-all hover:bg-stone-800 disabled:opacity-50"
+						>{loading ? 'Connecting…' : 'Connect Telegram'}</button
 					>
 				</form>
 			{:else if modalForm === 'zernio'}

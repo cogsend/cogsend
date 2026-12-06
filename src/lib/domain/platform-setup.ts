@@ -7,7 +7,8 @@ import { platformName } from '#lib/domain/platforms.js';
  * without them cannot connect the account at all.
  *
  * Mastodon is absent on purpose — it registers its app on the instance itself —
- * and Bluesky takes an app password, so both are self-serve.
+ * Bluesky takes an app password, and Telegram takes a BotFather token, so all
+ * three are self-serve.
  */
 export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'x';
 
@@ -178,7 +179,15 @@ export function callbackUri(id: OAuthPlatformId, appUrl: string): string {
  * Self-serve platforms first, then the ones that may need server setup — the
  * order the accounts empty state lists them in.
  */
-const CONNECT_ORDER = ['bluesky', 'mastodon', 'linkedin', 'threads', 'instagram', 'x'] as const;
+const CONNECT_ORDER = [
+	'bluesky',
+	'mastodon',
+	'telegram',
+	'linkedin',
+	'threads',
+	'instagram',
+	'x'
+] as const;
 
 /** "Bluesky", "Bluesky or Mastodon", "Bluesky, Mastodon, or LinkedIn". */
 export function joinPlatformNames(names: readonly string[]): string {

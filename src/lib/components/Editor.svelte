@@ -654,6 +654,7 @@
 		const threadsText = effectivePlatformBody(baseBody, overrides, 'threads');
 		const instagramText = effectivePlatformBody(baseBody, overrides, 'instagram');
 		const xText = effectivePlatformBody(baseBody, overrides, 'x');
+		const telegramText = effectivePlatformBody(baseBody, overrides, 'telegram');
 		const linkedinFlat = flattenThreadBody(linkedinText);
 		return {
 			bluesky: {
@@ -676,6 +677,10 @@
 			x: {
 				len: maxThreadSegmentLength(xText, xWeightedLength),
 				max: platformMax('x', accountsFor('x'))
+			},
+			telegram: {
+				len: countGraphemes(flattenThreadBody(telegramText)),
+				max: media.length > 0 ? 1024 : PLATFORM_LIMITS.telegram
 			}
 		};
 	});
@@ -749,7 +754,9 @@
 			instagramLen: counters.instagram.len,
 			instagramMax: counters.instagram.max,
 			xLen: counters.x.len,
-			xMax: counters.x.max
+			xMax: counters.x.max,
+			telegramLen: counters.telegram.len,
+			telegramMax: counters.telegram.max
 		}) ||
 			threadsLinksOver ||
 			linkedinMediaOver ||

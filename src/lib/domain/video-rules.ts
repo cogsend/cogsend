@@ -126,6 +126,8 @@ function limitsFor(platform: string, meta: VideoRuleMeta | null | undefined): Li
 			};
 		case 'linkedin':
 			return { minMs: 3_000, maxMs: 30 * 60_000, minBytes: 75_000, maxBytes: 500_000_000 };
+		case 'telegram':
+			return { maxBytes: 50_000_000 };
 		case 'threads':
 			return {
 				maxMs: 5 * 60_000,

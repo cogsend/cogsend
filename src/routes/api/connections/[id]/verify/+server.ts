@@ -11,6 +11,7 @@ import {
 	instagramVerify,
 	linkedinVerify,
 	ProviderError,
+	telegramVerifyBotAndChat,
 	threadsVerify,
 	xVerify,
 	type ConnectionCredentials
@@ -380,6 +381,42 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					...(limits
 						? { metaJson: JSON.stringify({ ...parseJson(conn.metaJson, {}), ...limits }) }
 						: {}),
+					updatedAt: new Date()
+				})
+				.where(owned);
+		} else if (conn.platform === 'telegram') {
+			if (!creds.telegramBotToken || !creds.telegramChatId) {
+				await locals.db
+					.update(connections)
+					.set({ status: 'expired', updatedAt: new Date() })
+					.where(owned);
+				return fail('Telegram credentials incomplete — reconnect channel', 401);
+			}
+			const info = await telegramVerifyBotAndChat({
+				botToken: creds.telegramBotToken,
+				chatId: creds.telegramChatId
+			});
+			const meta = parseJson<Record<string, unknown>>(conn.metaJson, {});
+			const nextMeta = {
+				...meta,
+				telegramChatId: info.chatId,
+				...(info.username ? { telegramChatUsername: info.username } : {})
+			};
+			await locals.db
+				.update(connections)
+				.set({
+					status: 'active',
+					displayName: info.title || conn.displayName,
+					handle: info.handle || conn.handle,
+					metaJson: JSON.stringify(nextMeta),
+					credentialsEncrypted: await encryptJson(
+						{
+							...creds,
+							telegramChatId: info.chatId,
+							...(info.username ? { telegramChatUsername: info.username } : {})
+						},
+						locals.env.APP_ENCRYPTION_KEY
+					),
 					updatedAt: new Date()
 				})
 				.where(owned);

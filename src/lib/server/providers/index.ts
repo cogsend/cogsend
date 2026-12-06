@@ -12,6 +12,7 @@ export {
 	PERSONAL_ACCOUNT_MESSAGE
 } from './instagram';
 import { xProvider } from './x';
+import { telegramProvider } from './telegram';
 import { zernioProviderFor } from './zernio';
 import type { PlatformId, PlatformProvider } from './types';
 
@@ -21,7 +22,8 @@ const providers: Record<PlatformId, PlatformProvider> = {
 	linkedin: linkedinProvider,
 	threads: threadsProvider,
 	instagram: instagramProvider,
-	x: xProvider
+	x: xProvider,
+	telegram: telegramProvider
 };
 
 export function getProvider(platform: PlatformId | string): PlatformProvider {
@@ -87,3 +89,12 @@ export {
 	X_MAX_IMAGES,
 	X_MAX_IMAGE_BYTES
 } from './x';
+export {
+	telegramProvider,
+	telegramVerifyBotAndChat,
+	telegramPostUrl,
+	normalizeTelegramChatId,
+	isValidTelegramBotToken,
+	TELEGRAM_MAX_CHARS,
+	TELEGRAM_MAX_CAPTION_CHARS
+} from './telegram';

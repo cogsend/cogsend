@@ -98,6 +98,10 @@ export interface ConnectionCredentials {
 	/** Zernio-backed accounts: the API key and the Zernio SocialAccount id. */
 	zernioApiKey?: string;
 	zernioAccountId?: string;
+	/** Telegram Bot API token and canonical numeric chat id. */
+	telegramBotToken?: string;
+	telegramChatId?: string;
+	telegramChatUsername?: string;
 }
 
 export interface ConnectionMeta {
@@ -125,6 +129,8 @@ export interface ConnectionMeta {
 	videoFrameRateLimit?: number;
 	zernioAccountId?: string;
 	zernioProfileId?: string;
+	telegramChatId?: string;
+	telegramChatUsername?: string;
 }
 
 export type FetchLike = typeof fetch;

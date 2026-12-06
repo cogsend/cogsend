@@ -32,7 +32,15 @@ import type { OperationContext } from '#lib/server/api/operations.js';
 
 const id = z.string().min(1).max(128);
 const boundedLimit = z.number().int().min(1).max(100).default(50);
-const platform = z.enum(['mastodon', 'bluesky', 'linkedin', 'threads', 'instagram', 'x']);
+const platform = z.enum([
+	'mastodon',
+	'bluesky',
+	'linkedin',
+	'threads',
+	'instagram',
+	'x',
+	'telegram'
+]);
 const runAt = z.string().min(1).max(64);
 const connectionIds = z.array(id).min(1).max(10);
 const draftFields = {
@@ -274,6 +282,7 @@ const mcpOutputSchemas = {
 			threads: validationCheck,
 			instagram: validationCheck,
 			x: validationCheck,
+			telegram: validationCheck,
 			issues: z.array(validationIssue)
 		})
 		.passthrough(),
