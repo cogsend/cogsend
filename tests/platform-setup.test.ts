@@ -32,6 +32,7 @@ const all: PlatformConfigured = {
 	threads: true,
 	instagram: true,
 	facebook: true,
+	youtube: true,
 	x: true
 };
 const none: PlatformConfigured = {
@@ -39,12 +40,13 @@ const none: PlatformConfigured = {
 	threads: false,
 	instagram: false,
 	facebook: false,
+	youtube: false,
 	x: false
 };
 
 describe('platform setup data', () => {
 	it('knows the four platforms that need an app, and only those', () => {
-		for (const id of ['linkedin', 'threads', 'instagram', 'facebook', 'x'])
+		for (const id of ['linkedin', 'threads', 'instagram', 'facebook', 'youtube', 'x'])
 			expect(isOAuthPlatform(id)).toBe(true);
 		// Mastodon registers its app per instance and Bluesky takes an app
 		// password: neither can be blocked on missing credentials.
@@ -58,6 +60,7 @@ describe('platform setup data', () => {
 			'threads',
 			'instagram',
 			'facebook',
+			'youtube',
 			'x'
 		]);
 	});
@@ -134,6 +137,8 @@ describe('platform setup data', () => {
 			'INSTAGRAM_APP_SECRET',
 			'FACEBOOK_APP_ID',
 			'FACEBOOK_APP_SECRET',
+			'YOUTUBE_CLIENT_ID',
+			'YOUTUBE_CLIENT_SECRET',
 			'X_CLIENT_ID',
 			'X_CLIENT_SECRET'
 		]);
@@ -182,6 +187,7 @@ describe('platform setup data', () => {
 			threads: platformConfigured('threads', present),
 			instagram: platformConfigured('instagram', present),
 			facebook: platformConfigured('facebook', present),
+			youtube: platformConfigured('youtube', present),
 			x: platformConfigured('x', present)
 		};
 		expect(needsSetup('x', configured)).toBe(false);
@@ -207,7 +213,7 @@ describe('platform setup data', () => {
 describe('empty-state sentence', () => {
 	it('lists only the platforms that can be connected', () => {
 		expect(emptyStateSentence(all)).toBe(
-			'No accounts yet. Connect Bluesky, Mastodon, Telegram, LinkedIn, Threads, Instagram, Facebook, or X to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, Telegram, LinkedIn, Threads, Instagram, Facebook, YouTube, or X to start posting.'
 		);
 		// The case behind the change: no app credentials anywhere, so naming
 		// LinkedIn, Threads or X would offer something this deployment cannot do.

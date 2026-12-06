@@ -8,6 +8,7 @@ import { POST as linkedinPOST } from '../src/routes/api/connections/linkedin/+se
 import { POST as mastodonPOST } from '../src/routes/api/connections/mastodon/+server';
 import { POST as instagramPOST } from '../src/routes/api/connections/instagram/+server';
 import { POST as facebookPOST } from '../src/routes/api/connections/facebook/+server';
+import { POST as youtubePOST } from '../src/routes/api/connections/youtube/+server';
 import { POST as threadsPOST } from '../src/routes/api/connections/threads/+server';
 import { POST as xPOST } from '../src/routes/api/connections/x/+server';
 import { platformName } from '#lib/domain/platforms.js';
@@ -33,6 +34,8 @@ describe('connect routes', () => {
 		INSTAGRAM_APP_SECRET: 'ig-secret',
 		FACEBOOK_APP_ID: 'fb-app',
 		FACEBOOK_APP_SECRET: 'fb-secret',
+		YOUTUBE_CLIENT_ID: 'yt-client',
+		YOUTUBE_CLIENT_SECRET: 'yt-secret',
 		X_CLIENT_ID: 'x-client',
 		X_CLIENT_SECRET: 'x-secret',
 		LINKEDIN_CLIENT_ID: 'li-client',
@@ -90,6 +93,7 @@ describe('connect routes', () => {
 			threadsPOST,
 			instagramPOST,
 			facebookPOST,
+			youtubePOST,
 			xPOST,
 			linkedinPOST
 		]) {
@@ -111,6 +115,7 @@ describe('connect routes', () => {
 			[threadsPOST, 'threads', ['THREADS_APP_ID', 'THREADS_APP_SECRET']],
 			[instagramPOST, 'instagram', ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET']],
 			[facebookPOST, 'facebook', ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET']],
+			[youtubePOST, 'youtube', ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET']],
 			[xPOST, 'x', ['X_CLIENT_ID']],
 			[linkedinPOST, 'linkedin', ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET']]
 		] as const) {
@@ -145,6 +150,7 @@ describe('connect routes', () => {
 			[threadsPOST, 'threads'],
 			[instagramPOST, 'instagram'],
 			[facebookPOST, 'facebook'],
+			[youtubePOST, 'youtube'],
 			[xPOST, 'x'],
 			[linkedinPOST, 'linkedin']
 		] as const) {
@@ -190,6 +196,7 @@ describe('connect routes', () => {
 			threads: true,
 			instagram: true,
 			facebook: true,
+			youtube: true,
 			x: true
 		});
 		expect(body.appUrl).toBe('https://cogsend.example.com/');
@@ -213,6 +220,7 @@ describe('connect routes', () => {
 			threads: false,
 			instagram: false,
 			facebook: false,
+			youtube: false,
 			x: false
 		});
 		expect(Object.values(bareBody.secrets).some(Boolean)).toBe(false);
