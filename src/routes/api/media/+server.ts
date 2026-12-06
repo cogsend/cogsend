@@ -1,11 +1,7 @@
 import type { RequestHandler } from './$types';
+import { listMedia } from '#lib/server/api/operations.js';
 import { handleError, ok } from '#lib/server/http.js';
-import {
-	LIBRARY_PAGE_LIMIT,
-	LIBRARY_PAGE_MAX_LIMIT,
-	listMediaLibrary,
-	parseLibraryCursor
-} from '#lib/server/media-library.js';
+import { LIBRARY_PAGE_LIMIT, LIBRARY_PAGE_MAX_LIMIT } from '#lib/server/media-library.js';
 import { parseListLimit } from '#lib/server/post-list.js';
 import { requireScope, requireUser } from '#lib/server/require.js';
 
@@ -18,8 +14,12 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			LIBRARY_PAGE_LIMIT,
 			LIBRARY_PAGE_MAX_LIMIT
 		);
-		const before = parseLibraryCursor(url.searchParams.get('before'));
-		return ok(await listMediaLibrary(locals.db, user.id, { limit, before }));
+		return ok(
+			await listMedia(locals, user.id, {
+				limit,
+				before: url.searchParams.get('before')
+			})
+		);
 	} catch (err) {
 		return handleError(err);
 	}
