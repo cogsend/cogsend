@@ -65,12 +65,15 @@ export default defineConfig({
 		projects: [
 			{
 				extends: './vite.config.ts',
-				// workerd's runtime module does not exist in Node.
+				// workerd's runtime module does not exist in Node, and the Cloudflare
+				// adapter's `workerd` condition would pick libsql's web-only client
+				// (which rejects `:memory:`).
 				resolve: {
 					alias: {
 						'cloudflare:workers': fileURLToPath(
 							new URL('./tests/cloudflare-workers.ts', import.meta.url)
-						)
+						),
+						'@libsql/client': '@libsql/client/node'
 					}
 				},
 				test: {
