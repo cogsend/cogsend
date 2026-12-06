@@ -1,6 +1,6 @@
 # OAuth apps and platform limits
 
-Mastodon, Bluesky and Telegram connect with what you already have. LinkedIn, Threads, Instagram and X need an app registered at the provider first, because they issue the client id and secret the Worker uses. If you would rather not register apps, the optional [Zernio provider](zernio.md) publishes to those platforms through Zernio's own.
+Mastodon, Bluesky and Telegram connect with what you already have. LinkedIn, Threads, Instagram, Facebook and X need an app registered at the provider first, because they issue the client id and secret the Worker uses. If you would rather not register apps, the optional [Zernio provider](zernio.md) publishes to those platforms through Zernio's own.
 
 ## OAuth app setup
 
@@ -11,6 +11,7 @@ Each one is the same three steps: create the app, add the redirect URI, give Cog
 | LinkedIn  | [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps) | `{APP_URL}/api/connections/linkedin/callback`  | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
 | Threads   | [Meta for Developers](https://developers.facebook.com/apps/)          | `{APP_URL}/api/connections/threads/callback`   | `THREADS_APP_ID`, `THREADS_APP_SECRET`         |
 | Instagram | [Meta for Developers](https://developers.facebook.com/apps/)          | `{APP_URL}/api/connections/instagram/callback` | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`     |
+| Facebook  | [Meta for Developers](https://developers.facebook.com/apps/)          | `{APP_URL}/api/connections/facebook/callback`  | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`       |
 | X         | [X Developer Portal](https://developer.x.com/en/portal/dashboard)     | `{APP_URL}/api/connections/x/callback`         | `X_CLIENT_ID`, `X_CLIENT_SECRET`               |
 
 The last step works three ways:
@@ -94,6 +95,22 @@ Instagram only lets Business and Creator accounts post through its API. A person
 
 Posting to an account you own needs no App Review. The token lasts 60 days and CogSend renews it when it publishes or when you press **Check**; an account left untouched for longer shows as expired and needs **Reconnect**.
 
+### Facebook
+
+Facebook only lets Pages post through its API; personal profiles cannot be connected.
+
+1. Create an app in the [Meta for Developers](https://developers.facebook.com/apps/) dashboard with the **Manage everything on your Page** use case (or add **Facebook Login for Business**).
+2. Add the `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` permissions.
+3. Under **Facebook Login → Settings → Valid OAuth Redirect URIs**, enter the redirect URI.
+4. Copy the **App ID** and **App secret** from **App settings → Basic**.
+5. Give CogSend the credentials in the accounts dialog, or set the secrets:
+
+   ```sh
+   npm run secrets:put FACEBOOK_APP_ID FACEBOOK_APP_SECRET
+   ```
+
+CogSend exchanges your login for never-expiring Page access tokens. If you manage multiple Pages, you can pick which ones to connect after signing in.
+
 ### X
 
 1. Create a Project and an App in the [X Developer Portal](https://developer.x.com/en/portal/dashboard).
@@ -125,6 +142,7 @@ Without these, those platforms are listed in the accounts dialog with a **Needs 
 | LinkedIn  | OAuth (`openid profile email w_member_social`)                           | 3000                                         | 4, 8MB (no WebP)                                          | 3 s to 30 min, 500MB                         | no — flattened into one post |
 | Threads   | OAuth (`threads_basic threads_content_publish` `threads_manage_replies`) | 500, max 5 links                             | 4 uploadable, 10 allowed, 8MB JPEG/PNG                    | up to 5 min, 1GB                             | yes                          |
 | Instagram | OAuth (`instagram_business_basic instagram_business_content_publish`)    | 2200, max 30 hashtags                        | required: 1 to 10, 8MB JPEG (PNG and WebP sent as a copy) | a Reel on its own: 3 s to 15 min, 300MB      | no — flattened into one post |
+| Facebook  | OAuth (`pages_show_list pages_read_engagement pages_manage_posts`)       | 63206                                        | 10, 10MB                                                  | up to 4 h, 300MB                             | no — flattened into one post |
 | X         | OAuth 2.0 + PKCE                                                         | 280 (25,000 with a paid plan), max 1 cashtag | 4, 5MB (15MB GIF)                                         | 0.5 s to 2:20 (longer with X Premium), 512MB | yes                          |
 | Telegram  | Bot token (`@BotFather`) + channel/chat ID                               | 4096 (1024 with media)                       | 10, 10MB                                                  | 50MB                                         | no — flattened into one post |
 

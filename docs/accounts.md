@@ -11,21 +11,16 @@ These three connect with what you already have:
 - **Bluesky** — enter your handle and an **app password**, which you create in Bluesky under Settings → Privacy and security → App passwords. Never use your main password. If Bluesky refuses the pair, the form says to check both; if it asks for an email code, you entered the account password rather than an app password.
 - **Telegram** — create a bot with [@BotFather](https://t.me/BotFather), add it as an administrator to your channel or group with permission to post messages, then enter the bot token and channel username (`@mychannel`) or numeric chat ID (`-100…`).
 
-## LinkedIn, Threads, Instagram and X
+## LinkedIn, Threads, Instagram, Facebook and X
 
-These four need a developer app of your own before they can connect, because the
-platform issues the client id and secret the Worker uses. Until one is set up, the
-picker shows the platform with a **Needs setup** badge, and choosing it shows that
-platform's steps — the redirect URI to register and a form for the app's
-credentials — instead of a connect attempt that cannot succeed. The full steps
-are in [OAuth apps](oauth-apps.md).
+These five need a developer app of your own before they can connect, because the platform issues the client id and secret the Worker uses. Until one is set up, the picker shows the platform with a **Needs setup** badge, and choosing it shows that platform's steps — the redirect URI to register and a form for the app's credentials — instead of a connect attempt that cannot succeed. The full steps are in [OAuth apps](oauth-apps.md).
 
 Paste the credentials into that form and press **Save and connect**: nothing to
 deploy and no checkout needed, which suits an instance installed with the
 Deploy button. Worker secrets work too, set from a checkout or in the Cloudflare
 dashboard; reload the page once they are on the Worker. An instance installed with the Deploy button shows the [Zernio](zernio.md) option first and leaves the Worker-secrets step out.
 
-Instagram connects only a Business or Creator account; a personal account is refused with a note on switching its type in Instagram's settings.
+Instagram connects only a Business or Creator account; a personal account is refused with a note on switching its type in Instagram's settings. Facebook connects a Facebook Page you manage (if you manage several Pages, CogSend asks which ones to connect); personal profiles cannot post through the API.
 
 If you would rather not set up an app, you can connect these through
 [Zernio](zernio.md) instead.

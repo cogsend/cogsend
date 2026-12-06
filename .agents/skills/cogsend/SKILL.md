@@ -1,6 +1,6 @@
 ---
 name: cogsend
-description: Draft, validate, share for review, schedule, and publish social posts across Mastodon, Bluesky, Telegram, LinkedIn, Threads, Instagram, and X using a self-hosted CogSend instance via its MCP server or REST API.
+description: Draft, validate, share for review, schedule, and publish social posts across Mastodon, Bluesky, Telegram, LinkedIn, Threads, Instagram, Facebook, and X using a self-hosted CogSend instance via its MCP server or REST API.
 ---
 
 # CogSend
@@ -28,7 +28,7 @@ Check key scope first: Read-only keys (`read`) can list connections, drafts, que
    - Connection `status` values are `active`, `expired`, or `disconnected`. Only `active` connections can be scheduled or published to.
 2. **Validate text before saving:** Call `validate_post` with `text` (and optional `platform` / `maxCharacters`).
    - Separate thread cards in `baseBody` with `\n---\n`.
-   - LinkedIn, Instagram, and Telegram flatten threads into a single post; Instagram requires at least one image or video.
+   - LinkedIn, Instagram, Facebook, and Telegram flatten threads into a single post; Instagram requires at least one image or video.
 3. **Create or edit a draft:** Call `create_draft` or `update_draft` with `title`, `baseBody`, and `selectedConnectionIds`.
    - Use `set_draft_variant` for per-platform text overrides or options (`visibility`, `spoilerText`, `langs`, `poll`, `threadSegments`, `topicTag` for Threads).
    - Use `delete_draft_variant` to reset a platform back to the global text.
