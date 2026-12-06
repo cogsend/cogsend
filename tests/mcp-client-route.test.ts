@@ -157,6 +157,7 @@ const expectedOutputFields: Record<string, string[]> = {
 		'linkedin',
 		'threads',
 		'instagram',
+		'facebook',
 		'x',
 		'telegram',
 		'issues'
