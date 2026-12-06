@@ -11,6 +11,7 @@ const TO_ZERNIO: Partial<Record<PlatformId, string>> = {
 	threads: 'threads',
 	instagram: 'instagram',
 	facebook: 'facebook',
+	youtube: 'youtube',
 	linkedin: 'linkedin',
 	bluesky: 'bluesky'
 };

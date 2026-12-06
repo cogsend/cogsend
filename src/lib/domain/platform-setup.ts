@@ -10,7 +10,7 @@ import { platformName } from '#lib/domain/platforms.js';
  * Bluesky takes an app password, and Telegram takes a BotFather token, so all
  * three are self-serve.
  */
-export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'facebook' | 'x';
+export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'facebook' | 'youtube' | 'x';
 
 export type PlatformSetup = {
 	/** Worker secrets the connect route requires: it answers "not enabled"
@@ -82,6 +82,17 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 		redirectField: 'Facebook Login → Settings → Valid OAuth Redirect URIs',
 		docsAnchor: 'facebook',
 		note: 'Connects a Facebook Page you manage (personal profiles cannot post through the API).'
+	},
+	youtube: {
+		secrets: ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
+		callbackPath: '/api/connections/youtube/callback',
+		consoleUrl: 'https://console.cloud.google.com/apis/credentials',
+		consoleName: 'Google Cloud Console',
+		consoleRequirement:
+			'Enable the YouTube Data API v3, configure the OAuth consent screen (add yourself as a test user while in testing), then create an OAuth client ID of type Web application.',
+		redirectField: 'Authorized redirect URIs',
+		docsAnchor: 'youtube',
+		note: 'Video only — vertical videos up to 3 minutes are published as Shorts.'
 	},
 	x: {
 		// PKCE alone completes the exchange, so the secret is read (as HTTP
@@ -198,6 +209,7 @@ const CONNECT_ORDER = [
 	'threads',
 	'instagram',
 	'facebook',
+	'youtube',
 	'x'
 ] as const;
 

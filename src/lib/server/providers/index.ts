@@ -14,6 +14,7 @@ export {
 import { xProvider } from './x';
 import { telegramProvider } from './telegram';
 import { facebookProvider } from './facebook';
+import { youtubeProvider } from './youtube';
 import { zernioProviderFor } from './zernio';
 import type { PlatformId, PlatformProvider } from './types';
 
@@ -25,7 +26,8 @@ const providers: Record<PlatformId, PlatformProvider> = {
 	instagram: instagramProvider,
 	x: xProvider,
 	telegram: telegramProvider,
-	facebook: facebookProvider
+	facebook: facebookProvider,
+	youtube: youtubeProvider
 };
 
 export function getProvider(platform: PlatformId | string): PlatformProvider {
@@ -110,3 +112,15 @@ export {
 	FACEBOOK_SCOPES,
 	type FacebookPageOption
 } from './facebook';
+export {
+	youtubeProvider,
+	youtubeAuthorizeUrl,
+	youtubeExchangeCode,
+	youtubeRefreshToken,
+	youtubeVerify,
+	youtubeVideoUrl,
+	deriveYoutubeTitle,
+	normalizeYoutubePrivacy,
+	YOUTUBE_SCOPES,
+	type YoutubePrivacy
+} from './youtube';

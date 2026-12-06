@@ -48,6 +48,8 @@ export interface NormalizedPost {
 			hideTotals?: boolean;
 		};
 		topicTag?: string;
+		youtubeTitle?: string;
+		youtubePrivacy?: 'public' | 'unlisted' | 'private';
 	};
 }
 
@@ -106,6 +108,8 @@ export interface ConnectionCredentials {
 	fbPageId?: string;
 	fbPageAccessToken?: string;
 	fbPageUsername?: string;
+	/** YouTube channel id (OAuth tokens use standard accessToken/refreshToken). */
+	youtubeChannelId?: string;
 }
 
 export interface ConnectionMeta {
@@ -137,6 +141,7 @@ export interface ConnectionMeta {
 	telegramChatUsername?: string;
 	fbPageId?: string;
 	fbPageUsername?: string;
+	youtubeChannelId?: string;
 }
 
 export type FetchLike = typeof fetch;

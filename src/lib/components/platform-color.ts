@@ -9,6 +9,7 @@ export const PLATFORM_COLOR: Record<string, string> = {
 	threads: 'text-stone-900',
 	instagram: 'text-pink-600',
 	facebook: 'text-blue-600',
+	youtube: 'text-red-600',
 	x: 'text-stone-900',
 	telegram: 'text-sky-500'
 };

@@ -130,6 +130,8 @@ function limitsFor(platform: string, meta: VideoRuleMeta | null | undefined): Li
 			return { maxBytes: 50_000_000 };
 		case 'facebook':
 			return { maxMs: 4 * 60 * 60_000, maxBytes: 300_000_000 };
+		case 'youtube':
+			return { maxMs: 12 * 60 * 60_000, maxBytes: 300_000_000 };
 		case 'threads':
 			return {
 				maxMs: 5 * 60_000,

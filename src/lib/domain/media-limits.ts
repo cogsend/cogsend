@@ -157,6 +157,7 @@ const PLATFORM_LABEL = {
 	threads: 'Threads',
 	instagram: 'Instagram',
 	facebook: 'Facebook',
+	youtube: 'YouTube',
 	x: 'X',
 	telegram: 'Telegram'
 };
@@ -289,6 +290,16 @@ export function instagramMediaProblems(media: InstagramMediaFacts[]): string[] {
 		return aspect < INSTAGRAM_MIN_ASPECT || aspect > INSTAGRAM_MAX_ASPECT;
 	});
 	if (offShape) problems.push('Instagram takes photos from 4:5 tall to 1.91:1 wide');
+	return problems;
+}
+
+export function youtubeMediaProblems(media: { mime: string }[]): string[] {
+	const videos = media.filter((m) => (m.mime || '').toLowerCase().startsWith('video/'));
+	const images = media.length - videos.length;
+	if (videos.length === 0) return ['YouTube needs a video'];
+	const problems: string[] = [];
+	if (videos.length > 1) problems.push('YouTube takes one video per post');
+	if (images > 0) problems.push('YouTube posts a video on its own (images are not supported)');
 	return problems;
 }
 

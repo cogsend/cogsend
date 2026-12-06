@@ -39,6 +39,7 @@ const platform = z.enum([
 	'threads',
 	'instagram',
 	'facebook',
+	'youtube',
 	'x',
 	'telegram'
 ]);
@@ -64,7 +65,9 @@ const variantOptions = z
 			.nullable()
 			.optional(),
 		threadSegments: z.array(z.string().max(100_000)).max(100).optional(),
-		topicTag: z.string().max(1000).nullable().optional()
+		topicTag: z.string().max(1000).nullable().optional(),
+		youtubeTitle: z.string().max(100).nullable().optional(),
+		youtubePrivacy: z.enum(['public', 'unlisted', 'private']).nullable().optional()
 	})
 	.strict()
 	.optional();
@@ -283,6 +286,7 @@ const mcpOutputSchemas = {
 			threads: validationCheck,
 			instagram: validationCheck,
 			facebook: validationCheck,
+			youtube: validationCheck,
 			x: validationCheck,
 			telegram: validationCheck,
 			issues: z.array(validationIssue)

@@ -39,7 +39,8 @@
 		instagramMediaProblems,
 		jpegCopyExpected,
 		mediaSizeProblem,
-		remapSegmentIndexAfterRemoval
+		remapSegmentIndexAfterRemoval,
+		youtubeMediaProblems
 	} from '#lib/domain/media-limits.js';
 	import {
 		factsOfMedia,
@@ -127,7 +128,8 @@
 		threadsTextLength,
 		validateInstagramText,
 		X_CASHTAG_MESSAGE,
-		xWeightedLength
+		xWeightedLength,
+		YOUTUBE_MAX_TITLE_CHARS
 	} from '#lib/domain/validation/text.js';
 	import {
 		blueskyLinkStyleFor,
@@ -228,6 +230,8 @@
 				spoilerText?: string;
 				poll?: unknown;
 				topicTag?: unknown;
+				youtubeTitle?: unknown;
+				youtubePrivacy?: unknown;
 			};
 		}>;
 		media?: MediaItem[];
@@ -295,7 +299,18 @@
 		const stored = variants?.find((v) => v.platform === 'threads')?.optionsJson?.topicTag;
 		return parseThreadsTopic(stored) ?? '';
 	}
+	function storedYoutubeOptions(variants: EditorDraft['variants']): {
+		title: string;
+		privacy: 'public' | 'unlisted' | 'private';
+	} {
+		const opts = variants?.find((v) => v.platform === 'youtube')?.optionsJson;
+		const title = typeof opts?.youtubeTitle === 'string' ? opts.youtubeTitle : '';
+		const rawPrivacy = opts?.youtubePrivacy;
+		const privacy = rawPrivacy === 'unlisted' || rawPrivacy === 'private' ? rawPrivacy : 'public';
+		return { title, privacy };
+	}
 	const seededThreadsTopic = storedThreadsTopic(seededDraft?.variants);
+	const seededYoutube = storedYoutubeOptions(seededDraft?.variants);
 	const seededSelection = (() => {
 		const saved = seededDraft?.selectedConnectionIds;
 		if (Array.isArray(saved)) return saved;
@@ -371,6 +386,8 @@
 	let mastoCW = $state(seededCw);
 	let mastoPoll = $state<PollConfig | null>(seededPoll);
 	let threadsTopic = $state(seededThreadsTopic);
+	let youtubeTitle = $state(seededYoutube.title);
+	let youtubePrivacy = $state<'public' | 'unlisted' | 'private'>(seededYoutube.privacy);
 	let focusedSegment = $state(0);
 	let uploadingSegment = $state<number | null>(null);
 	// What the busy card is doing, for the tile that stands in for the images.
@@ -654,6 +671,7 @@
 		const threadsText = effectivePlatformBody(baseBody, overrides, 'threads');
 		const instagramText = effectivePlatformBody(baseBody, overrides, 'instagram');
 		const facebookText = effectivePlatformBody(baseBody, overrides, 'facebook');
+		const youtubeText = effectivePlatformBody(baseBody, overrides, 'youtube');
 		const xText = effectivePlatformBody(baseBody, overrides, 'x');
 		const telegramText = effectivePlatformBody(baseBody, overrides, 'telegram');
 		const linkedinFlat = flattenThreadBody(linkedinText);
@@ -678,6 +696,10 @@
 			facebook: {
 				len: countGraphemes(flattenThreadBody(facebookText)),
 				max: PLATFORM_LIMITS.facebook
+			},
+			youtube: {
+				len: countGraphemes(flattenThreadBody(youtubeText)),
+				max: PLATFORM_LIMITS.youtube
 			},
 			x: {
 				len: maxThreadSegmentLength(xText, xWeightedLength),
@@ -745,6 +767,10 @@
 		);
 		return problems[0] ?? null;
 	});
+	const youtubeMediaProblem = $derived.by(() => {
+		if (!selectedPlatforms.has('youtube')) return null;
+		return youtubeMediaProblems(media)[0] ?? null;
+	});
 	const overSelectedLimit = $derived(
 		isOverSelectedPlatformLimit({
 			selectedPlatforms,
@@ -760,6 +786,8 @@
 			instagramMax: counters.instagram.max,
 			facebookLen: counters.facebook.len,
 			facebookMax: counters.facebook.max,
+			youtubeLen: counters.youtube.len,
+			youtubeMax: counters.youtube.max,
 			xLen: counters.x.len,
 			xMax: counters.x.max,
 			telegramLen: counters.telegram.len,
@@ -836,8 +864,21 @@
 		selectedAccounts.filter((account) => account.platform === 'threads')
 	);
 	const showThreadsOptions = $derived(selectedThreadsAccounts.length > 0);
-	const showPostOptions = $derived(showMastoOptions || showThreadsOptions);
-	const postOptionsError = $derived(showThreadsOptions && threadsTopicError !== null);
+	const selectedYoutubeAccounts = $derived(
+		selectedAccounts.filter((account) => account.platform === 'youtube')
+	);
+	const showYoutubeOptions = $derived(selectedYoutubeAccounts.length > 0);
+	const youtubeTitleLength = $derived(countGraphemes(youtubeTitle.trim()));
+	const youtubeTitleError = $derived(
+		youtubeTitleLength > YOUTUBE_MAX_TITLE_CHARS
+			? `YouTube title max ${YOUTUBE_MAX_TITLE_CHARS} characters`
+			: null
+	);
+	const showPostOptions = $derived(showMastoOptions || showThreadsOptions || showYoutubeOptions);
+	const postOptionsError = $derived(
+		(showThreadsOptions && threadsTopicError !== null) ||
+			(showYoutubeOptions && youtubeTitleError !== null)
+	);
 	// What differs from a plain post, so the closed chip still says what is set.
 	const postOptionsSummary = $derived.by(() => {
 		const parts: string[] = [];
@@ -847,6 +888,12 @@
 		}
 		const topic = showThreadsOptions ? parseThreadsTopic(threadsTopic) : null;
 		if (topic) parts.push(topic);
+		if (showYoutubeOptions) {
+			if (youtubePrivacy !== 'public') {
+				parts.push(youtubePrivacy === 'unlisted' ? 'Unlisted' : 'Private');
+			}
+			if (youtubeTitle.trim()) parts.push('Title');
+		}
 		return parts.join(' · ');
 	});
 	const threadsTopicLength = $derived(countGraphemes(normalizeThreadsTopic(threadsTopic)));
@@ -884,6 +931,8 @@
 			c: mastoCW,
 			p: mastoPoll,
 			t: threadsTopic,
+			yt: youtubeTitle,
+			yp: youtubePrivacy,
 			s: [...selected].sort(),
 			m: media.map((m) => ({ i: m.id, a: m.altText || '', s: m.segmentIndex ?? 0 }))
 		});
@@ -973,6 +1022,8 @@
 		mastoCW = '';
 		mastoPoll = null;
 		threadsTopic = '';
+		youtubeTitle = '';
+		youtubePrivacy = 'public';
 		activeTab = 'global';
 		focusedSegment = 0;
 		scheduleOpen = false;
@@ -1023,7 +1074,9 @@
 					visibility: mastoVisibility,
 					cw: mastoCW,
 					poll: mastoPoll,
-					threadsTopic
+					threadsTopic,
+					youtubeTitle,
+					youtubePrivacy
 				}
 			: null;
 		// A failure belongs to the draft the editor is on. Clear a stale one when
@@ -1104,6 +1157,7 @@
 				}
 			}
 			const loadedThreadsTopic = storedThreadsTopic(d.variants);
+			const loadedYoutube = storedYoutubeOptions(d.variants);
 			storedVariants = new Set(
 				((d.variants || []) as Array<{ platform: PlatformId }>).map((v) => v.platform)
 			);
@@ -1117,6 +1171,8 @@
 				const keepCw = mastoCW !== before.cw;
 				const keepPoll = mastoPoll !== before.poll;
 				const keepThreadsTopic = threadsTopic !== before.threadsTopic;
+				const keepYoutubeTitle = youtubeTitle !== before.youtubeTitle;
+				const keepYoutubePrivacy = youtubePrivacy !== before.youtubePrivacy;
 				const keepSelection = selectionTouched;
 				mergedCleanly =
 					!keepBody &&
@@ -1126,6 +1182,8 @@
 					!keepCw &&
 					!keepPoll &&
 					!keepThreadsTopic &&
+					!keepYoutubeTitle &&
+					!keepYoutubePrivacy &&
 					!keepSelection;
 				if (!keepBody) baseBody = main;
 				// Platform bodies the user did not touch still come from the
@@ -1136,6 +1194,8 @@
 				if (!keepCw) mastoCW = loadedCw;
 				if (!keepPoll) mastoPoll = loadedPoll;
 				if (!keepThreadsTopic) threadsTopic = loadedThreadsTopic;
+				if (!keepYoutubeTitle) youtubeTitle = loadedYoutube.title;
+				if (!keepYoutubePrivacy) youtubePrivacy = loadedYoutube.privacy;
 			} else {
 				baseBody = main;
 				overrides = loadedOverrides;
@@ -1144,6 +1204,8 @@
 				mastoCW = loadedCw;
 				mastoPoll = loadedPoll;
 				threadsTopic = loadedThreadsTopic;
+				youtubeTitle = loadedYoutube.title;
+				youtubePrivacy = loadedYoutube.privacy;
 			}
 
 			// Selection precedence: the draft's own saved selection wins; older
@@ -1206,6 +1268,8 @@
 		mastoCW: string;
 		mastoPoll: PollConfig | null;
 		threadsTopic: string;
+		youtubeTitle: string;
+		youtubePrivacy: 'public' | 'unlisted' | 'private';
 		selectedConnectionIds: string[];
 	};
 
@@ -1217,6 +1281,8 @@
 			mastoCW,
 			mastoPoll,
 			threadsTopic,
+			youtubeTitle,
+			youtubePrivacy,
 			selectedConnectionIds: [...selected]
 		},
 		navigate = true
@@ -1271,6 +1337,8 @@
 			mastoCW,
 			mastoPoll,
 			threadsTopic,
+			youtubeTitle,
+			youtubePrivacy,
 			selectedConnectionIds: [...selected]
 		},
 		// Which variants this post has stored, taken when its save began.
@@ -1286,6 +1354,14 @@
 			// A topic that is still wrong stays out of the save: the API would
 			// refuse the write and take the rest of the post down with it.
 			const topicTag = platform === 'threads' ? parseThreadsTopic(snap.threadsTopic) : null;
+			const ytTitle =
+				platform === 'youtube' &&
+				snap.youtubeTitle.trim() &&
+				countGraphemes(snap.youtubeTitle.trim()) <= YOUTUBE_MAX_TITLE_CHARS
+					? snap.youtubeTitle.trim()
+					: null;
+			const ytOptions =
+				platform === 'youtube' && (Boolean(ytTitle) || snap.youtubePrivacy !== 'public');
 			const options =
 				platform === 'mastodon'
 					? {
@@ -1295,11 +1371,18 @@
 						}
 					: topicTag
 						? { topicTag }
-						: {};
+						: ytOptions
+							? {
+									...(ytTitle ? { youtubeTitle: ytTitle } : {}),
+									...(snap.youtubePrivacy !== 'public'
+										? { youtubePrivacy: snap.youtubePrivacy }
+										: {})
+								}
+							: {};
 			const mastodonOptions =
 				platform === 'mastodon' &&
 				Boolean(snap.mastoCW || snap.mastoVisibility !== 'public' || snap.mastoPoll);
-			if (customized || mastodonOptions || topicTag) {
+			if (customized || mastodonOptions || topicTag || ytOptions) {
 				// Mark at dispatch, not on response: if the write commits but
 				// the response is lost, a later save must still be allowed to
 				// DELETE the row instead of leaving a stale variant that would
@@ -1389,6 +1472,8 @@
 			mastoCW,
 			mastoPoll,
 			threadsTopic,
+			youtubeTitle,
+			youtubePrivacy,
 			selectedConnectionIds: [...selected]
 		};
 		try {
@@ -1482,6 +1567,7 @@
 			return linkedinMediaProblem ?? 'LinkedIn cannot take this media';
 		}
 		if (instagramMediaProblem && to('instagram')) return instagramMediaProblem;
+		if (youtubeMediaProblem && to('youtube')) return youtubeMediaProblem;
 		const targetPlatforms = connectionIds.map(platformOf).filter((p) => p !== undefined);
 		for (const p of targetPlatforms) {
 			const typeProblem = imageTypeProblem(p, media);
@@ -1494,6 +1580,7 @@
 		if (overSelectedLimit) return overLimitMessage;
 		if (mastoPoll && mastoPollError && to('mastodon')) return mastoPollError;
 		if (threadsTopicError && selectedThreadsAccounts.length > 0) return threadsTopicError;
+		if (youtubeTitleError && selectedYoutubeAccounts.length > 0) return youtubeTitleError;
 		return null;
 	}
 
@@ -2596,6 +2683,13 @@
 				message: instagramMediaProblem
 			});
 		}
+		if (threadWide && youtubeMediaProblem && !rows.has('youtube')) {
+			rows.set('youtube', {
+				platform: 'youtube',
+				level: 'error',
+				message: youtubeMediaProblem
+			});
+		}
 		return [...rows.values()];
 	}
 
@@ -3443,6 +3537,8 @@
 		void mastoCW;
 		void mastoPoll;
 		void threadsTopic;
+		void youtubeTitle;
+		void youtubePrivacy;
 		void media;
 		const currentSnap = takeSnapshot();
 		if (currentSnap !== savedSnapshot) {
@@ -3695,12 +3791,17 @@
 		{postOptionsSummary}
 		{showMastoOptions}
 		{showThreadsOptions}
+		{showYoutubeOptions}
 		{mastoVisibility}
 		{mastoCW}
 		{threadsTopic}
 		{threadsTopicLength}
 		{threadsTopicError}
 		{threadsPostCount}
+		{youtubeTitle}
+		{youtubeTitleLength}
+		{youtubeTitleError}
+		{youtubePrivacy}
 		{canShare}
 		{draftId}
 		{saveIndicator}
@@ -3718,6 +3819,14 @@
 		}}
 		onThreadsTopicInput={(value) => {
 			threadsTopic = value;
+			markDirty();
+		}}
+		onYoutubeTitleInput={(value) => {
+			youtubeTitle = value;
+			markDirty();
+		}}
+		onYoutubePrivacyChange={(value) => {
+			youtubePrivacy = value;
 			markDirty();
 		}}
 		ensureSaved={persistForAction}

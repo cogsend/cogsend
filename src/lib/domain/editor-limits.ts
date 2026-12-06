@@ -12,6 +12,7 @@ export const PLATFORM_LIMITS = {
 	threads: 500,
 	instagram: 2200,
 	facebook: 63206,
+	youtube: 5000,
 	x: 280,
 	telegram: 4096
 } as const;
@@ -64,6 +65,8 @@ export function isOverSelectedPlatformLimit(params: {
 	instagramMax?: number;
 	facebookLen?: number;
 	facebookMax?: number;
+	youtubeLen?: number;
+	youtubeMax?: number;
 	xLen?: number;
 	xMax?: number;
 	telegramLen?: number;
@@ -76,6 +79,7 @@ export function isOverSelectedPlatformLimit(params: {
 	const threadsMax = params.threadsMax ?? PLATFORM_LIMITS.threads;
 	const instagramMax = params.instagramMax ?? PLATFORM_LIMITS.instagram;
 	const facebookMax = params.facebookMax ?? PLATFORM_LIMITS.facebook;
+	const youtubeMax = params.youtubeMax ?? PLATFORM_LIMITS.youtube;
 	const xMax = params.xMax ?? PLATFORM_LIMITS.x;
 	const telegramMax = params.telegramMax ?? PLATFORM_LIMITS.telegram;
 	if (selected.has('bluesky') && params.blueskyLen > blueskyMax) return true;
@@ -84,6 +88,7 @@ export function isOverSelectedPlatformLimit(params: {
 	if (selected.has('threads') && (params.threadsLen ?? 0) > threadsMax) return true;
 	if (selected.has('instagram') && (params.instagramLen ?? 0) > instagramMax) return true;
 	if (selected.has('facebook') && (params.facebookLen ?? 0) > facebookMax) return true;
+	if (selected.has('youtube') && (params.youtubeLen ?? 0) > youtubeMax) return true;
 	if (selected.has('x') && (params.xLen ?? 0) > xMax) return true;
 	if (selected.has('telegram') && (params.telegramLen ?? 0) > telegramMax) return true;
 	return false;

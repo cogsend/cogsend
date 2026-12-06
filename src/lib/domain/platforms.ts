@@ -1,12 +1,21 @@
 export type PlatformId =
-	'mastodon' | 'bluesky' | 'linkedin' | 'threads' | 'instagram' | 'facebook' | 'x' | 'telegram';
+	| 'mastodon'
+	| 'bluesky'
+	| 'linkedin'
+	| 'threads'
+	| 'instagram'
+	| 'facebook'
+	| 'youtube'
+	| 'x'
+	| 'telegram';
 
-/** Canonical display order everywhere: X first, then Threads, Instagram, Facebook, LinkedIn, Mastodon, Bluesky, Telegram. */
+/** Canonical display order everywhere: X first, then Threads, Instagram, Facebook, YouTube, LinkedIn, Mastodon, Bluesky, Telegram. */
 export const PLATFORM_ORDER: PlatformId[] = [
 	'x',
 	'threads',
 	'instagram',
 	'facebook',
+	'youtube',
 	'linkedin',
 	'mastodon',
 	'bluesky',
@@ -27,6 +36,7 @@ export const PREVIEW_PRIORITY: PlatformId[] = [
 	'threads',
 	'instagram',
 	'facebook',
+	'youtube',
 	'linkedin',
 	'mastodon',
 	'bluesky',
@@ -49,6 +59,7 @@ export function supportsThreads(platform: string): boolean {
 
 export function platformName(p: string): string {
 	if (p === 'linkedin') return 'LinkedIn';
+	if (p === 'youtube') return 'YouTube';
 	if (p === 'x') return 'X';
 	return p.charAt(0).toUpperCase() + p.slice(1);
 }

@@ -40,6 +40,7 @@
 		threads: '#000000',
 		instagram: '#e4405f',
 		facebook: '#1877f2',
+		youtube: '#ff0000',
 		x: '#000000',
 		telegram: '#26a5e4'
 	};
@@ -50,6 +51,7 @@
 		threads: 'Threads',
 		instagram: 'Instagram',
 		facebook: 'Facebook',
+		youtube: 'YouTube',
 		x: 'X',
 		telegram: 'Telegram'
 	};

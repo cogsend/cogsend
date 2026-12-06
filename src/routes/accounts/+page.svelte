@@ -60,7 +60,14 @@
 	};
 	// Bluesky is imported, never connected from here: Zernio's hosted Bluesky
 	// page cannot bring the visitor back with a usable result yet.
-	const ZERNIO_PLATFORMS = ['x', 'threads', 'instagram', 'facebook', 'linkedin'] as const;
+	const ZERNIO_PLATFORMS = [
+		'x',
+		'threads',
+		'instagram',
+		'facebook',
+		'youtube',
+		'linkedin'
+	] as const;
 	const isZernioPlatform = (p: string): p is (typeof ZERNIO_PLATFORMS)[number] =>
 		(ZERNIO_PLATFORMS as readonly string[]).includes(p);
 	const viaZernio = (account: Connection) => account.metaJson?.provider === 'zernio';
@@ -89,6 +96,7 @@
 			threads: true,
 			instagram: true,
 			facebook: true,
+			youtube: true,
 			x: true
 		}
 	);
@@ -101,7 +109,14 @@
 	// form in the setup panel. Only the form's own can be changed from here.
 	// svelte-ignore state_referenced_locally
 	let credentialSources = $state<Record<OAuthPlatformId, 'env' | 'app' | null>>(
-		data.sources ?? { linkedin: null, threads: null, instagram: null, facebook: null, x: null }
+		data.sources ?? {
+			linkedin: null,
+			threads: null,
+			instagram: null,
+			facebook: null,
+			youtube: null,
+			x: null
+		}
 	);
 	// svelte-ignore state_referenced_locally
 	let savedClientIds = $state<Record<OAuthPlatformId, string | null>>(
@@ -110,6 +125,7 @@
 			threads: null,
 			instagram: null,
 			facebook: null,
+			youtube: null,
 			x: null
 		}
 	);
@@ -203,6 +219,12 @@
 			form: null
 		},
 		{
+			id: 'youtube',
+			name: 'YouTube',
+			description: 'Connect a channel for Shorts & videos',
+			form: null
+		},
+		{
 			id: 'linkedin',
 			name: 'LinkedIn',
 			description: 'Connect your personal or company page',
@@ -255,6 +277,7 @@
 					threads: payload.configured.threads !== false,
 					instagram: payload.configured.instagram !== false,
 					facebook: payload.configured.facebook !== false,
+					youtube: payload.configured.youtube !== false,
 					x: payload.configured.x !== false
 				};
 			}
@@ -637,6 +660,7 @@
 			account.platform === 'threads' ||
 			account.platform === 'instagram' ||
 			account.platform === 'facebook' ||
+			account.platform === 'youtube' ||
 			account.platform === 'x'
 		) {
 			if (needsSetup(account.platform, configured)) {
