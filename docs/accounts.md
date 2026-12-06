@@ -3,15 +3,13 @@
 **Accounts** lists every connected account and how to add another. **Connect account**
 opens the platform picker, and so does **Connect your first account** on an empty page. An account that is working shows no badge; one that needs attention is marked, as described in [When an account needs reconnecting](#when-an-account-needs-reconnecting).
 
-## Mastodon and Bluesky
+## Mastodon, Bluesky and Telegram
 
-These two connect with what you already have:
+These three connect with what you already have:
 
-- **Mastodon** — enter your instance's address and approve CogSend on your
-  instance. The app registers itself there; there is nothing to create first.
-- **Bluesky** — enter your handle and an **app password**, which you create in
-  Bluesky under Settings → Privacy and security → App passwords. Never use your
-  main password. If Bluesky refuses the pair, the form says to check both; if it asks for an email code, you entered the account password rather than an app password.
+- **Mastodon** — enter your instance's address and approve CogSend on your instance. The app registers itself there; there is nothing to create first.
+- **Bluesky** — enter your handle and an **app password**, which you create in Bluesky under Settings → Privacy and security → App passwords. Never use your main password. If Bluesky refuses the pair, the form says to check both; if it asks for an email code, you entered the account password rather than an app password.
+- **Telegram** — create a bot with [@BotFather](https://t.me/BotFather), add it as an administrator to your channel or group with permission to post messages, then enter the bot token and channel username (`@mychannel`) or numeric chat ID (`-100…`).
 
 ## LinkedIn, Threads, Instagram and X
 

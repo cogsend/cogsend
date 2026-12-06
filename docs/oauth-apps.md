@@ -1,9 +1,6 @@
 # OAuth apps and platform limits
 
-Mastodon and Bluesky connect with what you already have. LinkedIn, Threads,
-Instagram and X need an app registered at the provider first, because they issue the client id
-and secret the Worker uses. If you would rather not register apps, the optional
-[Zernio provider](zernio.md) publishes to those platforms through Zernio's own.
+Mastodon, Bluesky and Telegram connect with what you already have. LinkedIn, Threads, Instagram and X need an app registered at the provider first, because they issue the client id and secret the Worker uses. If you would rather not register apps, the optional [Zernio provider](zernio.md) publishes to those platforms through Zernio's own.
 
 ## OAuth app setup
 
@@ -117,10 +114,7 @@ first.
 Moving your instance to another hostname means registering these redirect URIs
 again; see [Domains and URLs](domains.md).
 
-Without these, those platforms are listed in the accounts dialog with a
-**Needs setup** badge. Picking one shows that platform's own steps — the redirect
-URI to register and the Worker secrets to set — instead of a connect attempt that
-cannot succeed. Mastodon and Bluesky keep working either way.
+Without these, those platforms are listed in the accounts dialog with a **Needs setup** badge. Picking one shows that platform's own steps — the redirect URI to register and the Worker secrets to set — instead of a connect attempt that cannot succeed. Mastodon, Bluesky and Telegram keep working either way.
 
 ## Platforms
 
@@ -132,6 +126,7 @@ cannot succeed. Mastodon and Bluesky keep working either way.
 | Threads   | OAuth (`threads_basic threads_content_publish` `threads_manage_replies`) | 500, max 5 links                             | 4 uploadable, 10 allowed, 8MB JPEG/PNG                    | up to 5 min, 1GB                             | yes                          |
 | Instagram | OAuth (`instagram_business_basic instagram_business_content_publish`)    | 2200, max 30 hashtags                        | required: 1 to 10, 8MB JPEG (PNG and WebP sent as a copy) | a Reel on its own: 3 s to 15 min, 300MB      | no — flattened into one post |
 | X         | OAuth 2.0 + PKCE                                                         | 280 (25,000 with a paid plan), max 1 cashtag | 4, 5MB (15MB GIF)                                         | 0.5 s to 2:20 (longer with X Premium), 512MB | yes                          |
+| Telegram  | Bot token (`@BotFather`) + channel/chat ID                               | 4096 (1024 with media)                       | 10, 10MB                                                  | 50MB                                         | no — flattened into one post |
 
 LinkedIn rejects WebP at publish time — upload JPEG, PNG or GIF.
 
