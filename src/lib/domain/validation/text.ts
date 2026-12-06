@@ -127,6 +127,7 @@ export const LINKEDIN_MAX_CHARS = 3000;
 export const THREADS_MAX_CHARS = 500;
 export const INSTAGRAM_MAX_CHARS = 2200;
 export const INSTAGRAM_MAX_HASHTAGS = 30;
+export const FACEBOOK_MAX_CHARS = 63206;
 export const X_MAX_CHARS = 280;
 export const TELEGRAM_MAX_CHARS = 4096;
 export const TELEGRAM_MAX_CAPTION_CHARS = 1024;
@@ -297,5 +298,14 @@ export function validateTelegramText(
 ): { ok: boolean; length: number; max: number; message?: string } {
 	const length = countGraphemes(text);
 	if (length > maxChars) return tooLong(length, maxChars, `Telegram max ${maxChars}`);
+	return { ok: true, length, max: maxChars };
+}
+
+export function validateFacebookText(
+	text: string,
+	maxChars = FACEBOOK_MAX_CHARS
+): { ok: boolean; length: number; max: number; message?: string } {
+	const length = countGraphemes(text);
+	if (length > maxChars) return tooLong(length, maxChars, `Facebook max ${maxChars}`);
 	return { ok: true, length, max: maxChars };
 }

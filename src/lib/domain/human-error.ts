@@ -49,6 +49,11 @@ export function humanizedCause(raw: string | null | undefined): string | null {
 			return 'Instagram could not download the image — retry to publish it';
 		}
 	}
+	if (s.startsWith('facebook')) {
+		if (isThreadsAuthFailure(s)) {
+			return 'Facebook refused with a permissions error — reconnect the account and retry';
+		}
+	}
 	// Meta permission failures are HTTP 400s, so the 401/403 branches never
 	// match. Scoped to Threads wording (provider prefixes every message).
 	if (isThreadsAuthFailure(s)) {

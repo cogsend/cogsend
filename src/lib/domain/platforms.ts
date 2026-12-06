@@ -1,11 +1,12 @@
 export type PlatformId =
-	'mastodon' | 'bluesky' | 'linkedin' | 'threads' | 'instagram' | 'x' | 'telegram';
+	'mastodon' | 'bluesky' | 'linkedin' | 'threads' | 'instagram' | 'facebook' | 'x' | 'telegram';
 
-/** Canonical display order everywhere: X first, then Threads, Instagram, LinkedIn, Mastodon, Bluesky, Telegram. */
+/** Canonical display order everywhere: X first, then Threads, Instagram, Facebook, LinkedIn, Mastodon, Bluesky, Telegram. */
 export const PLATFORM_ORDER: PlatformId[] = [
 	'x',
 	'threads',
 	'instagram',
+	'facebook',
 	'linkedin',
 	'mastodon',
 	'bluesky',
@@ -25,6 +26,7 @@ export const PREVIEW_PRIORITY: PlatformId[] = [
 	'x',
 	'threads',
 	'instagram',
+	'facebook',
 	'linkedin',
 	'mastodon',
 	'bluesky',

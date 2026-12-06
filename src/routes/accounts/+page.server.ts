@@ -18,10 +18,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 		console.error('[accounts] list failed', err);
 		return {
 			connections: [],
-			configured: { linkedin: false, threads: false, instagram: false, x: false },
+			configured: { linkedin: false, threads: false, instagram: false, facebook: false, x: false },
 			secrets: {},
-			sources: { linkedin: null, threads: null, instagram: null, x: null },
-			savedClientIds: { linkedin: null, threads: null, instagram: null, x: null },
+			sources: { linkedin: null, threads: null, instagram: null, facebook: null, x: null },
+			savedClientIds: { linkedin: null, threads: null, instagram: null, facebook: null, x: null },
 			appUrl: locals.env.APP_URL,
 			install,
 			loadFailed: true

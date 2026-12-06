@@ -653,6 +653,7 @@
 		const linkedinText = effectivePlatformBody(baseBody, overrides, 'linkedin');
 		const threadsText = effectivePlatformBody(baseBody, overrides, 'threads');
 		const instagramText = effectivePlatformBody(baseBody, overrides, 'instagram');
+		const facebookText = effectivePlatformBody(baseBody, overrides, 'facebook');
 		const xText = effectivePlatformBody(baseBody, overrides, 'x');
 		const telegramText = effectivePlatformBody(baseBody, overrides, 'telegram');
 		const linkedinFlat = flattenThreadBody(linkedinText);
@@ -673,6 +674,10 @@
 			instagram: {
 				len: countGraphemes(flattenThreadBody(instagramText)),
 				max: PLATFORM_LIMITS.instagram
+			},
+			facebook: {
+				len: countGraphemes(flattenThreadBody(facebookText)),
+				max: PLATFORM_LIMITS.facebook
 			},
 			x: {
 				len: maxThreadSegmentLength(xText, xWeightedLength),
@@ -753,6 +758,8 @@
 			threadsMax: counters.threads.max,
 			instagramLen: counters.instagram.len,
 			instagramMax: counters.instagram.max,
+			facebookLen: counters.facebook.len,
+			facebookMax: counters.facebook.max,
 			xLen: counters.x.len,
 			xMax: counters.x.max,
 			telegramLen: counters.telegram.len,

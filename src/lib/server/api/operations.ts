@@ -16,6 +16,7 @@ import {
 	validateLinkedinText,
 	validateMastodonText,
 	validateInstagramText,
+	validateFacebookText,
 	validateTelegramText,
 	validateThreadsText,
 	validateXText
@@ -137,6 +138,7 @@ export function validatePost(input: {
 		linkedin = validateLinkedinText(text),
 		threads = validateThreadsText(text),
 		instagram = validateInstagramText(text),
+		facebook = validateFacebookText(text),
 		x = validateXText(text),
 		telegram = validateTelegramText(text);
 	const issues =
@@ -151,6 +153,7 @@ export function validatePost(input: {
 		linkedin,
 		threads,
 		instagram,
+		facebook,
 		x,
 		telegram,
 		issues

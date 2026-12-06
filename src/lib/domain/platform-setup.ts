@@ -10,7 +10,7 @@ import { platformName } from '#lib/domain/platforms.js';
  * Bluesky takes an app password, and Telegram takes a BotFather token, so all
  * three are self-serve.
  */
-export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'x';
+export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'facebook' | 'x';
 
 export type PlatformSetup = {
 	/** Worker secrets the connect route requires: it answers "not enabled"
@@ -71,6 +71,17 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 			'the Instagram use case → API setup with Instagram login → Set up Instagram business login → Redirect URL',
 		docsAnchor: 'instagram',
 		note: 'Only Business and Creator accounts can post through the API.'
+	},
+	facebook: {
+		secrets: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+		callbackPath: '/api/connections/facebook/callback',
+		consoleUrl: 'https://developers.facebook.com/apps/',
+		consoleName: 'Meta for Developers',
+		consoleRequirement:
+			'Create an app with the Manage everything on your Page use case (or add Facebook Login for Business), add the pages_show_list, pages_read_engagement and pages_manage_posts permissions, and add the redirect URI under Valid OAuth Redirect URIs.',
+		redirectField: 'Facebook Login → Settings → Valid OAuth Redirect URIs',
+		docsAnchor: 'facebook',
+		note: 'Connects a Facebook Page you manage (personal profiles cannot post through the API).'
 	},
 	x: {
 		// PKCE alone completes the exchange, so the secret is read (as HTTP
@@ -186,6 +197,7 @@ const CONNECT_ORDER = [
 	'linkedin',
 	'threads',
 	'instagram',
+	'facebook',
 	'x'
 ] as const;
 

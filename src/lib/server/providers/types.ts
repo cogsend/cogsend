@@ -102,6 +102,10 @@ export interface ConnectionCredentials {
 	telegramBotToken?: string;
 	telegramChatId?: string;
 	telegramChatUsername?: string;
+	/** Facebook Page id and never-expiring Page access token. */
+	fbPageId?: string;
+	fbPageAccessToken?: string;
+	fbPageUsername?: string;
 }
 
 export interface ConnectionMeta {
@@ -131,6 +135,8 @@ export interface ConnectionMeta {
 	zernioProfileId?: string;
 	telegramChatId?: string;
 	telegramChatUsername?: string;
+	fbPageId?: string;
+	fbPageUsername?: string;
 }
 
 export type FetchLike = typeof fetch;

@@ -7,6 +7,7 @@ import { connections } from '#lib/server/db/schema.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import {
 	blueskyCreateSession,
+	facebookVerifyPage,
 	getProvider,
 	instagramVerify,
 	linkedinVerify,
@@ -381,6 +382,36 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					...(limits
 						? { metaJson: JSON.stringify({ ...parseJson(conn.metaJson, {}), ...limits }) }
 						: {}),
+					updatedAt: new Date()
+				})
+				.where(owned);
+		} else if (conn.platform === 'facebook') {
+			const pageToken = creds.fbPageAccessToken ?? creds.accessToken;
+			const meta = parseJson<Record<string, unknown>>(conn.metaJson, {});
+			const pageId =
+				creds.fbPageId ?? (typeof meta.fbPageId === 'string' ? meta.fbPageId : undefined);
+			if (!pageToken || !pageId) {
+				await locals.db
+					.update(connections)
+					.set({ status: 'expired', updatedAt: new Date() })
+					.where(owned);
+				return fail('Facebook Page credentials incomplete — reconnect page', 401);
+			}
+			const info = await facebookVerifyPage({ pageId, pageAccessToken: pageToken });
+			const handle = info.username ? `@${info.username}` : info.name;
+			const nextMeta = {
+				...meta,
+				fbPageId: info.id,
+				...(info.username ? { fbPageUsername: info.username } : {})
+			};
+			await locals.db
+				.update(connections)
+				.set({
+					status: 'active',
+					displayName: info.name || conn.displayName,
+					handle: handle || conn.handle,
+					avatarUrl: info.avatarUrl || conn.avatarUrl,
+					metaJson: JSON.stringify(nextMeta),
 					updatedAt: new Date()
 				})
 				.where(owned);

@@ -32,6 +32,7 @@ export function altReaches(destination: AltDestination, kind: AltKind): boolean 
 			return false;
 		case 'linkedin':
 		case 'instagram':
+		case 'facebook':
 			return kind === 'image';
 		default:
 			return true;

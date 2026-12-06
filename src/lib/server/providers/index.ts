@@ -13,6 +13,7 @@ export {
 } from './instagram';
 import { xProvider } from './x';
 import { telegramProvider } from './telegram';
+import { facebookProvider } from './facebook';
 import { zernioProviderFor } from './zernio';
 import type { PlatformId, PlatformProvider } from './types';
 
@@ -23,7 +24,8 @@ const providers: Record<PlatformId, PlatformProvider> = {
 	threads: threadsProvider,
 	instagram: instagramProvider,
 	x: xProvider,
-	telegram: telegramProvider
+	telegram: telegramProvider,
+	facebook: facebookProvider
 };
 
 export function getProvider(platform: PlatformId | string): PlatformProvider {
@@ -98,3 +100,13 @@ export {
 	TELEGRAM_MAX_CHARS,
 	TELEGRAM_MAX_CAPTION_CHARS
 } from './telegram';
+export {
+	facebookProvider,
+	facebookAuthorizeUrl,
+	facebookExchangeCode,
+	facebookVerifyPage,
+	facebookPostUrl,
+	facebookVideoUrl,
+	FACEBOOK_SCOPES,
+	type FacebookPageOption
+} from './facebook';

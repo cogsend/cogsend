@@ -38,6 +38,7 @@ const platform = z.enum([
 	'linkedin',
 	'threads',
 	'instagram',
+	'facebook',
 	'x',
 	'telegram'
 ]);
@@ -281,6 +282,7 @@ const mcpOutputSchemas = {
 			linkedin: validationCheck,
 			threads: validationCheck,
 			instagram: validationCheck,
+			facebook: validationCheck,
 			x: validationCheck,
 			telegram: validationCheck,
 			issues: z.array(validationIssue)

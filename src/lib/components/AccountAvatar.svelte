@@ -39,6 +39,7 @@
 		linkedin: '#0a66c2',
 		threads: '#000000',
 		instagram: '#e4405f',
+		facebook: '#1877f2',
 		x: '#000000',
 		telegram: '#26a5e4'
 	};
@@ -48,6 +49,7 @@
 		linkedin: 'LinkedIn',
 		threads: 'Threads',
 		instagram: 'Instagram',
+		facebook: 'Facebook',
 		x: 'X',
 		telegram: 'Telegram'
 	};
