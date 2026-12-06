@@ -386,6 +386,15 @@ export function publishCallEstimate(platform: string, content: NormalizedPost): 
 			platformCalls -= videos.length * (VIDEO_START_CALLS - 3);
 			storage = 0;
 			break;
+		case 'telegram':
+			platformCalls += 1;
+			break;
+		case 'facebook':
+			platformCalls += images.length > 1 ? images.length + 1 : 1;
+			break;
+		case 'youtube':
+			platformCalls += 3;
+			break;
 		case 'zernio':
 			// One create and the status polls; media travels as URLs, so there
 			// are no uploads and no storage reads.

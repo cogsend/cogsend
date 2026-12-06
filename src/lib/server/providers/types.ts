@@ -48,6 +48,8 @@ export interface NormalizedPost {
 			hideTotals?: boolean;
 		};
 		topicTag?: string;
+		youtubeTitle?: string;
+		youtubePrivacy?: 'public' | 'unlisted' | 'private';
 	};
 }
 
@@ -98,6 +100,16 @@ export interface ConnectionCredentials {
 	/** Zernio-backed accounts: the API key and the Zernio SocialAccount id. */
 	zernioApiKey?: string;
 	zernioAccountId?: string;
+	/** Telegram Bot API token and canonical numeric chat id. */
+	telegramBotToken?: string;
+	telegramChatId?: string;
+	telegramChatUsername?: string;
+	/** Facebook Page id and never-expiring Page access token. */
+	fbPageId?: string;
+	fbPageAccessToken?: string;
+	fbPageUsername?: string;
+	/** YouTube channel id (OAuth tokens use standard accessToken/refreshToken). */
+	youtubeChannelId?: string;
 }
 
 export interface ConnectionMeta {
@@ -125,6 +137,11 @@ export interface ConnectionMeta {
 	videoFrameRateLimit?: number;
 	zernioAccountId?: string;
 	zernioProfileId?: string;
+	telegramChatId?: string;
+	telegramChatUsername?: string;
+	fbPageId?: string;
+	fbPageUsername?: string;
+	youtubeChannelId?: string;
 }
 
 export type FetchLike = typeof fetch;

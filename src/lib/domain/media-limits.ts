@@ -12,6 +12,10 @@ export const X_MAX_IMAGE_BYTES = 5_000_000;
 export const X_MAX_GIF_BYTES = 15_000_000;
 export const THREADS_MAX_IMAGE_BYTES = 8_000_000;
 export const INSTAGRAM_MAX_IMAGE_BYTES = 8_000_000;
+export const FACEBOOK_MAX_IMAGE_BYTES = 10_000_000;
+export const FACEBOOK_MAX_IMAGES = 10;
+export const TELEGRAM_MAX_IMAGE_BYTES = 10_000_000;
+export const TELEGRAM_MAX_IMAGES = 10;
 // Instagram takes 20 in a carousel, but each item costs a create and a status
 // read, and 20 would not fit one run's 50 calls on the Workers Free plan. A
 // flattened thread is one post there, as on LinkedIn, so this counts the
@@ -152,7 +156,10 @@ const PLATFORM_LABEL = {
 	linkedin: 'LinkedIn',
 	threads: 'Threads',
 	instagram: 'Instagram',
-	x: 'X'
+	facebook: 'Facebook',
+	youtube: 'YouTube',
+	x: 'X',
+	telegram: 'Telegram'
 };
 
 function imageCap(platform: string, mime: string): number | null {
@@ -161,7 +168,9 @@ function imageCap(platform: string, mime: string): number | null {
 	if (platform === 'threads') return THREADS_MAX_IMAGE_BYTES;
 	// Anything else goes to Instagram as its JPEG copy, capped when it is made.
 	if (platform === 'instagram') return mime === 'image/jpeg' ? INSTAGRAM_MAX_IMAGE_BYTES : null;
+	if (platform === 'facebook') return FACEBOOK_MAX_IMAGE_BYTES;
 	if (platform === 'x') return mime === 'image/gif' ? X_MAX_GIF_BYTES : X_MAX_IMAGE_BYTES;
+	if (platform === 'telegram') return TELEGRAM_MAX_IMAGE_BYTES;
 	return null;
 }
 
@@ -281,6 +290,16 @@ export function instagramMediaProblems(media: InstagramMediaFacts[]): string[] {
 		return aspect < INSTAGRAM_MIN_ASPECT || aspect > INSTAGRAM_MAX_ASPECT;
 	});
 	if (offShape) problems.push('Instagram takes photos from 4:5 tall to 1.91:1 wide');
+	return problems;
+}
+
+export function youtubeMediaProblems(media: { mime: string }[]): string[] {
+	const videos = media.filter((m) => (m.mime || '').toLowerCase().startsWith('video/'));
+	const images = media.length - videos.length;
+	if (videos.length === 0) return ['YouTube needs a video'];
+	const problems: string[] = [];
+	if (videos.length > 1) problems.push('YouTube takes one video per post');
+	if (images > 0) problems.push('YouTube posts a video on its own (images are not supported)');
 	return problems;
 }
 

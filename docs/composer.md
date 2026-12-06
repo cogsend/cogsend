@@ -31,8 +31,7 @@ A Bluesky account connected directly also links what Bluesky's own app links: `#
   those instead.
 - **Alt + ↑ / ↓** moves the card you are typing in up or down the thread.
 
-LinkedIn and Instagram have no threads: a thread sent there is flattened into one post. The
-limits for every platform are in [OAuth apps → Platforms](oauth-apps.md#platforms).
+LinkedIn, Instagram, Facebook, YouTube and Telegram have no threads: a thread sent there is flattened into one post. The limits for every platform are in [OAuth apps → Platforms](oauth-apps.md#platforms).
 
 An X account on a paid plan can post up to 25,000 characters in one post ([how CogSend knows](accounts.md#long-posts-on-x)). The counter still follows the strictest account you picked, so adding a free X account holds the whole post to 280. X shows about the first 280 characters of a long post and folds the rest behind **Show more**, and the card says so once the text passes that point. If X refuses a long post, it fails without a retry and that account drops back to 280; the message says how to turn long posts on again.
 
@@ -95,6 +94,7 @@ reset button re-syncs it to the Global text.
 
 - **Mastodon:** the visibility (Public, Unlisted, Followers, Direct) and an optional content warning.
 - **Threads:** an optional topic tag, the single clickable topic Threads shows on a post. It takes up to 50 characters, without `.` or `&`, and a `#` in front is dropped. In a thread it goes on the first post.
+- **YouTube:** an optional video title (up to 100 characters; defaults to the first line of the post) and visibility (Public, Unlisted, Private). YouTube requires a single video; vertical videos up to 3 minutes are published as Shorts.
 
 ## Choosing accounts
 

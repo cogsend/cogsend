@@ -127,7 +127,12 @@ export const LINKEDIN_MAX_CHARS = 3000;
 export const THREADS_MAX_CHARS = 500;
 export const INSTAGRAM_MAX_CHARS = 2200;
 export const INSTAGRAM_MAX_HASHTAGS = 30;
+export const FACEBOOK_MAX_CHARS = 63206;
+export const YOUTUBE_MAX_CHARS = 5000;
+export const YOUTUBE_MAX_TITLE_CHARS = 100;
 export const X_MAX_CHARS = 280;
+export const TELEGRAM_MAX_CHARS = 4096;
+export const TELEGRAM_MAX_CAPTION_CHARS = 1024;
 
 export function validateLinkedinText(
 	text: string,
@@ -286,5 +291,32 @@ export function validateXText(
 ): { ok: boolean; length: number; max: number; message?: string } {
 	const length = xWeightedLength(text);
 	if (length > maxChars) return tooLong(length, maxChars, `X max ${maxChars}`);
+	return { ok: true, length, max: maxChars };
+}
+
+export function validateTelegramText(
+	text: string,
+	maxChars = TELEGRAM_MAX_CHARS
+): { ok: boolean; length: number; max: number; message?: string } {
+	const length = countGraphemes(text);
+	if (length > maxChars) return tooLong(length, maxChars, `Telegram max ${maxChars}`);
+	return { ok: true, length, max: maxChars };
+}
+
+export function validateFacebookText(
+	text: string,
+	maxChars = FACEBOOK_MAX_CHARS
+): { ok: boolean; length: number; max: number; message?: string } {
+	const length = countGraphemes(text);
+	if (length > maxChars) return tooLong(length, maxChars, `Facebook max ${maxChars}`);
+	return { ok: true, length, max: maxChars };
+}
+
+export function validateYoutubeText(
+	text: string,
+	maxChars = YOUTUBE_MAX_CHARS
+): { ok: boolean; length: number; max: number; message?: string } {
+	const length = countGraphemes(text);
+	if (length > maxChars) return tooLong(length, maxChars, `YouTube max ${maxChars}`);
 	return { ok: true, length, max: maxChars };
 }

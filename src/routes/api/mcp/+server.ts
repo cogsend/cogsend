@@ -32,7 +32,17 @@ import type { OperationContext } from '#lib/server/api/operations.js';
 
 const id = z.string().min(1).max(128);
 const boundedLimit = z.number().int().min(1).max(100).default(50);
-const platform = z.enum(['mastodon', 'bluesky', 'linkedin', 'threads', 'instagram', 'x']);
+const platform = z.enum([
+	'mastodon',
+	'bluesky',
+	'linkedin',
+	'threads',
+	'instagram',
+	'facebook',
+	'youtube',
+	'x',
+	'telegram'
+]);
 const runAt = z.string().min(1).max(64);
 const connectionIds = z.array(id).min(1).max(10);
 const draftFields = {
@@ -55,7 +65,9 @@ const variantOptions = z
 			.nullable()
 			.optional(),
 		threadSegments: z.array(z.string().max(100_000)).max(100).optional(),
-		topicTag: z.string().max(1000).nullable().optional()
+		topicTag: z.string().max(1000).nullable().optional(),
+		youtubeTitle: z.string().max(100).nullable().optional(),
+		youtubePrivacy: z.enum(['public', 'unlisted', 'private']).nullable().optional()
 	})
 	.strict()
 	.optional();
@@ -273,7 +285,10 @@ const mcpOutputSchemas = {
 			linkedin: validationCheck,
 			threads: validationCheck,
 			instagram: validationCheck,
+			facebook: validationCheck,
+			youtube: validationCheck,
 			x: validationCheck,
+			telegram: validationCheck,
 			issues: z.array(validationIssue)
 		})
 		.passthrough(),

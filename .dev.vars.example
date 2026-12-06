@@ -40,7 +40,7 @@ APP_ENCRYPTION_KEY=
 
 # Optional. Scripts send: Authorization: Bearer $API_TOKEN (min 16 chars)
 # API_TOKEN=
-# Optional. Enables the LinkedIn / Threads / Instagram / X connect buttons
+# Optional. Enables the LinkedIn / Threads / Instagram / Facebook / YouTube / X connect buttons
 # (OAuth apps). The accounts dialog can store these instead, with no checkout
 # or deploy; once uploaded with `npm run secrets:put`, a value set here wins.
 # LINKEDIN_CLIENT_ID=
@@ -49,6 +49,10 @@ APP_ENCRYPTION_KEY=
 # THREADS_APP_SECRET=
 # INSTAGRAM_APP_ID=
 # INSTAGRAM_APP_SECRET=
+# FACEBOOK_APP_ID=
+# FACEBOOK_APP_SECRET=
+# YOUTUBE_CLIENT_ID=
+# YOUTUBE_CLIENT_SECRET=
 # X_CLIENT_ID=
 # X_CLIENT_SECRET=
 # Optional. Local dev only: skip the 2FA enrollment/verify flow. Honored only

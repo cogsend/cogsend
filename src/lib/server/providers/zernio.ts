@@ -9,6 +9,7 @@ import {
 } from '../zernio';
 import { getProvider } from './index';
 import { validateBlueskyPost } from './bluesky';
+import { deriveYoutubeTitle, normalizeYoutubePrivacy } from './youtube';
 import type { PublicMediaVariant } from '../public-media';
 import { providerFetch } from './timed-fetch';
 import {
@@ -106,10 +107,22 @@ export async function buildZernioPostBody(opts: {
 			.filter(Boolean)
 			.join('\n\n');
 		const mediaItems = await items(segments.flatMap((s) => s.media ?? []));
+		const youtubeData =
+			opts.platform === 'youtube'
+				? {
+						title: deriveYoutubeTitle(text, opts.content.options?.youtubeTitle),
+						visibility: normalizeYoutubePrivacy(opts.content.options?.youtubePrivacy)
+					}
+				: null;
+		const platformSpecificData = topicTag
+			? { topic_tag: topicTag }
+			: youtubeData
+				? youtubeData
+				: null;
 		return {
 			content: text,
 			...(mediaItems.length ? { mediaItems } : {}),
-			platforms: [topicTag ? { ...target, platformSpecificData: { topic_tag: topicTag } } : target],
+			platforms: [platformSpecificData ? { ...target, platformSpecificData } : target],
 			publishNow: true
 		};
 	}

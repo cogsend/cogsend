@@ -14,6 +14,7 @@
 		type MastoVisibility
 	} from '#lib/domain/profile-settings.js';
 	import { THREADS_TOPIC_MAX_CHARS } from '#lib/domain/threads-topic.js';
+	import { YOUTUBE_MAX_TITLE_CHARS } from '#lib/domain/validation/text.js';
 	import AccountAvatar from '../AccountAvatar.svelte';
 	import SharePreview from '../SharePreview.svelte';
 	import SocialIcon from '../SocialIcon.svelte';
@@ -45,12 +46,17 @@
 		postOptionsSummary: string;
 		showMastoOptions: boolean;
 		showThreadsOptions: boolean;
+		showYoutubeOptions: boolean;
 		mastoVisibility: MastoVisibility;
 		mastoCW: string;
 		threadsTopic: string;
 		threadsTopicLength: number;
 		threadsTopicError: string | null;
 		threadsPostCount: number;
+		youtubeTitle: string;
+		youtubeTitleLength: number;
+		youtubeTitleError: string | null;
+		youtubePrivacy: 'public' | 'unlisted' | 'private';
 		canShare: boolean;
 		draftId: string | null;
 		saveIndicator: 'saving' | 'saved' | 'failed' | null;
@@ -61,6 +67,8 @@
 		onMastoVisibilityChange: (value: MastoVisibility) => void;
 		onMastoCWInput: (value: string) => void;
 		onThreadsTopicInput: (value: string) => void;
+		onYoutubeTitleInput: (value: string) => void;
+		onYoutubePrivacyChange: (value: 'public' | 'unlisted' | 'private') => void;
 		ensureSaved: () => Promise<string | null>;
 		onRetrySave: () => void;
 	}
@@ -78,12 +86,17 @@
 		postOptionsSummary,
 		showMastoOptions,
 		showThreadsOptions,
+		showYoutubeOptions,
 		mastoVisibility,
 		mastoCW,
 		threadsTopic,
 		threadsTopicLength,
 		threadsTopicError,
 		threadsPostCount,
+		youtubeTitle,
+		youtubeTitleLength,
+		youtubeTitleError,
+		youtubePrivacy,
 		canShare,
 		draftId,
 		saveIndicator,
@@ -94,6 +107,8 @@
 		onMastoVisibilityChange,
 		onMastoCWInput,
 		onThreadsTopicInput,
+		onYoutubeTitleInput,
+		onYoutubePrivacyChange,
 		ensureSaved,
 		onRetrySave
 	}: Props = $props();
@@ -321,6 +336,68 @@
 									<p data-testid="threads-topic-first-post">Applies to the first post.</p>
 								{/if}
 							</div>
+						</section>
+					{/if}
+
+					{#if (showMastoOptions || showThreadsOptions) && showYoutubeOptions}
+						<hr class="border-stone-100" />
+					{/if}
+
+					{#if showYoutubeOptions}
+						<section class="space-y-3" data-testid="youtube-options">
+							<h3 class="text-[10px] font-bold tracking-widest text-stone-500 uppercase">
+								YouTube
+							</h3>
+							<label class="flex flex-col gap-1.5 text-[11px] font-bold text-stone-500">
+								Video title
+								<input
+									type="text"
+									data-testid="youtube-title"
+									value={youtubeTitle}
+									placeholder="Defaults to first line of post"
+									aria-label="YouTube video title (optional)"
+									aria-invalid={youtubeTitleError !== null}
+									aria-describedby={youtubeTitleError ? 'youtube-title-error' : undefined}
+									oninput={(e) => onYoutubeTitleInput(e.currentTarget.value)}
+									class="w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-[12px] font-medium text-stone-900 placeholder:text-stone-500 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
+								/>
+							</label>
+							<div class="flex flex-col gap-1 text-[11px] font-medium text-stone-500">
+								<p
+									class="self-end {youtubeTitleLength > YOUTUBE_MAX_TITLE_CHARS
+										? 'text-red-600'
+										: ''}"
+									data-testid="youtube-title-count"
+								>
+									{youtubeTitleLength}/{YOUTUBE_MAX_TITLE_CHARS}
+								</p>
+								{#if youtubeTitleError}
+									<p
+										id="youtube-title-error"
+										data-testid="youtube-title-error"
+										class="text-red-600"
+										role="alert"
+									>
+										{youtubeTitleError}
+									</p>
+								{/if}
+							</div>
+							<label class="flex flex-col gap-1.5 text-[11px] font-bold text-stone-500">
+								Visibility
+								<select
+									data-testid="youtube-privacy"
+									value={youtubePrivacy}
+									onchange={(e) =>
+										onYoutubePrivacyChange(
+											e.currentTarget.value as 'public' | 'unlisted' | 'private'
+										)}
+									class="w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-[12px] font-medium text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
+								>
+									<option value="public">Public</option>
+									<option value="unlisted">Unlisted</option>
+									<option value="private">Private</option>
+								</select>
+							</label>
 						</section>
 					{/if}
 				</div>

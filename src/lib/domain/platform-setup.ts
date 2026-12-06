@@ -7,9 +7,10 @@ import { platformName } from '#lib/domain/platforms.js';
  * without them cannot connect the account at all.
  *
  * Mastodon is absent on purpose — it registers its app on the instance itself —
- * and Bluesky takes an app password, so both are self-serve.
+ * Bluesky takes an app password, and Telegram takes a BotFather token, so all
+ * three are self-serve.
  */
-export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'x';
+export type OAuthPlatformId = 'linkedin' | 'threads' | 'instagram' | 'facebook' | 'youtube' | 'x';
 
 export type PlatformSetup = {
 	/** Worker secrets the connect route requires: it answers "not enabled"
@@ -70,6 +71,28 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 			'the Instagram use case → API setup with Instagram login → Set up Instagram business login → Redirect URL',
 		docsAnchor: 'instagram',
 		note: 'Only Business and Creator accounts can post through the API.'
+	},
+	facebook: {
+		secrets: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+		callbackPath: '/api/connections/facebook/callback',
+		consoleUrl: 'https://developers.facebook.com/apps/',
+		consoleName: 'Meta for Developers',
+		consoleRequirement:
+			'Create an app with the Manage everything on your Page use case (or add Facebook Login for Business), add the pages_show_list, pages_read_engagement and pages_manage_posts permissions, and add the redirect URI under Valid OAuth Redirect URIs.',
+		redirectField: 'Facebook Login → Settings → Valid OAuth Redirect URIs',
+		docsAnchor: 'facebook',
+		note: 'Connects a Facebook Page you manage (personal profiles cannot post through the API).'
+	},
+	youtube: {
+		secrets: ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
+		callbackPath: '/api/connections/youtube/callback',
+		consoleUrl: 'https://console.cloud.google.com/apis/credentials',
+		consoleName: 'Google Cloud Console',
+		consoleRequirement:
+			'Enable the YouTube Data API v3, configure the OAuth consent screen (add yourself as a test user while in testing), then create an OAuth client ID of type Web application.',
+		redirectField: 'Authorized redirect URIs',
+		docsAnchor: 'youtube',
+		note: 'Video only — vertical videos up to 3 minutes are published as Shorts.'
 	},
 	x: {
 		// PKCE alone completes the exchange, so the secret is read (as HTTP
@@ -178,7 +201,17 @@ export function callbackUri(id: OAuthPlatformId, appUrl: string): string {
  * Self-serve platforms first, then the ones that may need server setup — the
  * order the accounts empty state lists them in.
  */
-const CONNECT_ORDER = ['bluesky', 'mastodon', 'linkedin', 'threads', 'instagram', 'x'] as const;
+const CONNECT_ORDER = [
+	'bluesky',
+	'mastodon',
+	'telegram',
+	'linkedin',
+	'threads',
+	'instagram',
+	'facebook',
+	'youtube',
+	'x'
+] as const;
 
 /** "Bluesky", "Bluesky or Mastodon", "Bluesky, Mastodon, or LinkedIn". */
 export function joinPlatformNames(names: readonly string[]): string {

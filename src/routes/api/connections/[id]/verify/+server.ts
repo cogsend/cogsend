@@ -7,12 +7,15 @@ import { connections } from '#lib/server/db/schema.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import {
 	blueskyCreateSession,
+	facebookVerifyPage,
 	getProvider,
 	instagramVerify,
 	linkedinVerify,
 	ProviderError,
+	telegramVerifyBotAndChat,
 	threadsVerify,
 	xVerify,
+	youtubeVerify,
 	type ConnectionCredentials
 } from '#lib/server/providers/index.js';
 import {
@@ -380,6 +383,111 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					...(limits
 						? { metaJson: JSON.stringify({ ...parseJson(conn.metaJson, {}), ...limits }) }
 						: {}),
+					updatedAt: new Date()
+				})
+				.where(owned);
+		} else if (conn.platform === 'facebook') {
+			const pageToken = creds.fbPageAccessToken ?? creds.accessToken;
+			const meta = parseJson<Record<string, unknown>>(conn.metaJson, {});
+			const pageId =
+				creds.fbPageId ?? (typeof meta.fbPageId === 'string' ? meta.fbPageId : undefined);
+			if (!pageToken || !pageId) {
+				await locals.db
+					.update(connections)
+					.set({ status: 'expired', updatedAt: new Date() })
+					.where(owned);
+				return fail('Facebook Page credentials incomplete — reconnect page', 401);
+			}
+			const info = await facebookVerifyPage({ pageId, pageAccessToken: pageToken });
+			const handle = info.username ? `@${info.username}` : info.name;
+			const nextMeta = {
+				...meta,
+				fbPageId: info.id,
+				...(info.username ? { fbPageUsername: info.username } : {})
+			};
+			await locals.db
+				.update(connections)
+				.set({
+					status: 'active',
+					displayName: info.name || conn.displayName,
+					handle: handle || conn.handle,
+					avatarUrl: info.avatarUrl || conn.avatarUrl,
+					metaJson: JSON.stringify(nextMeta),
+					updatedAt: new Date()
+				})
+				.where(owned);
+		} else if (conn.platform === 'youtube') {
+			let checkCreds = creds;
+			const refresher = getProvider('youtube').refreshIfNeeded;
+			if (refresher) {
+				try {
+					const refreshed = await refresher(creds);
+					if (refreshed.accessToken && refreshed.accessToken !== creds.accessToken) {
+						checkCreds = refreshed;
+						await locals.db
+							.update(connections)
+							.set({
+								credentialsEncrypted: await encryptJson(refreshed, locals.env.APP_ENCRYPTION_KEY),
+								updatedAt: new Date()
+							})
+							.where(owned);
+					}
+				} catch (err) {
+					if (err instanceof ProviderError && err.code === 'auth') {
+						await locals.db
+							.update(connections)
+							.set({ status: 'expired', updatedAt: new Date() })
+							.where(owned);
+						return fail('YouTube token expired — reconnect channel', 401);
+					}
+				}
+			}
+			const info = await youtubeVerify(checkCreds);
+			const meta = parseJson<Record<string, unknown>>(conn.metaJson, {});
+			await locals.db
+				.update(connections)
+				.set({
+					status: 'active',
+					displayName: info.displayName || conn.displayName,
+					handle: info.handle || conn.handle,
+					avatarUrl: info.avatarUrl || conn.avatarUrl,
+					metaJson: JSON.stringify({ ...meta, youtubeChannelId: info.channelId }),
+					updatedAt: new Date()
+				})
+				.where(owned);
+		} else if (conn.platform === 'telegram') {
+			if (!creds.telegramBotToken || !creds.telegramChatId) {
+				await locals.db
+					.update(connections)
+					.set({ status: 'expired', updatedAt: new Date() })
+					.where(owned);
+				return fail('Telegram credentials incomplete — reconnect channel', 401);
+			}
+			const info = await telegramVerifyBotAndChat({
+				botToken: creds.telegramBotToken,
+				chatId: creds.telegramChatId
+			});
+			const meta = parseJson<Record<string, unknown>>(conn.metaJson, {});
+			const nextMeta = {
+				...meta,
+				telegramChatId: info.chatId,
+				...(info.username ? { telegramChatUsername: info.username } : {})
+			};
+			await locals.db
+				.update(connections)
+				.set({
+					status: 'active',
+					displayName: info.title || conn.displayName,
+					handle: info.handle || conn.handle,
+					metaJson: JSON.stringify(nextMeta),
+					credentialsEncrypted: await encryptJson(
+						{
+							...creds,
+							telegramChatId: info.chatId,
+							...(info.username ? { telegramChatUsername: info.username } : {})
+						},
+						locals.env.APP_ENCRYPTION_KEY
+					),
 					updatedAt: new Date()
 				})
 				.where(owned);

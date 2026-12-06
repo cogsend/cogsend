@@ -60,7 +60,14 @@
 	};
 	// Bluesky is imported, never connected from here: Zernio's hosted Bluesky
 	// page cannot bring the visitor back with a usable result yet.
-	const ZERNIO_PLATFORMS = ['x', 'threads', 'instagram', 'linkedin'] as const;
+	const ZERNIO_PLATFORMS = [
+		'x',
+		'threads',
+		'instagram',
+		'facebook',
+		'youtube',
+		'linkedin'
+	] as const;
 	const isZernioPlatform = (p: string): p is (typeof ZERNIO_PLATFORMS)[number] =>
 		(ZERNIO_PLATFORMS as readonly string[]).includes(p);
 	const viaZernio = (account: Connection) => account.metaJson?.provider === 'zernio';
@@ -88,6 +95,8 @@
 			linkedin: true,
 			threads: true,
 			instagram: true,
+			facebook: true,
+			youtube: true,
 			x: true
 		}
 	);
@@ -100,17 +109,33 @@
 	// form in the setup panel. Only the form's own can be changed from here.
 	// svelte-ignore state_referenced_locally
 	let credentialSources = $state<Record<OAuthPlatformId, 'env' | 'app' | null>>(
-		data.sources ?? { linkedin: null, threads: null, instagram: null, x: null }
+		data.sources ?? {
+			linkedin: null,
+			threads: null,
+			instagram: null,
+			facebook: null,
+			youtube: null,
+			x: null
+		}
 	);
 	// svelte-ignore state_referenced_locally
 	let savedClientIds = $state<Record<OAuthPlatformId, string | null>>(
-		data.savedClientIds ?? { linkedin: null, threads: null, instagram: null, x: null }
+		data.savedClientIds ?? {
+			linkedin: null,
+			threads: null,
+			instagram: null,
+			facebook: null,
+			youtube: null,
+			x: null
+		}
 	);
 	let appForm = $state<Record<string, string>>({});
 	let appFormBusy = $state(false);
 	let appFormError = $state<string | null>(null);
 	let handle = $state('');
 	let appPassword = $state('');
+	let telegramBotToken = $state('');
+	let telegramChatId = $state('');
 	let instanceUrl = $state('');
 	let msg = $state<string | null>(null);
 	// svelte-ignore state_referenced_locally
@@ -138,7 +163,18 @@
 	let pendingDisconnect = $state<{ id: string; label: string } | null>(null);
 	let disconnectBusy = $state(false);
 	let showConnectDialog = $state(false);
-	let modalForm = $state<'none' | 'bluesky' | 'mastodon' | 'zernio'>('none');
+	let modalForm = $state<
+		'none' | 'bluesky' | 'mastodon' | 'telegram' | 'zernio' | 'facebook_pages'
+	>('none');
+	type FacebookPageChoice = {
+		id: string;
+		name: string;
+		username: string | null;
+		avatarUrl: string | null;
+	};
+	let fbPickPendingId = $state<string | null>(null);
+	let fbPages = $state<FacebookPageChoice[]>([]);
+	let fbSelectedPageIds = $state<string[]>([]);
 	// Set when the picked platform has no credentials on this deployment: the
 	// dialog shows its setup steps instead of a request that can only fail.
 	let setupPanel = $state<OAuthPlatformId | null>(null);
@@ -177,6 +213,18 @@
 			form: null
 		},
 		{
+			id: 'facebook',
+			name: 'Facebook',
+			description: 'Connect a Facebook Page you manage',
+			form: null
+		},
+		{
+			id: 'youtube',
+			name: 'YouTube',
+			description: 'Connect a channel for Shorts & videos',
+			form: null
+		},
+		{
 			id: 'linkedin',
 			name: 'LinkedIn',
 			description: 'Connect your personal or company page',
@@ -193,6 +241,12 @@
 			name: 'Bluesky',
 			description: 'Connect with handle + app password',
 			form: 'bluesky' as const
+		},
+		{
+			id: 'telegram',
+			name: 'Telegram',
+			description: 'Connect a channel with a bot token',
+			form: 'telegram' as const
 		}
 	];
 
@@ -222,6 +276,8 @@
 					linkedin: payload.configured.linkedin !== false,
 					threads: payload.configured.threads !== false,
 					instagram: payload.configured.instagram !== false,
+					facebook: payload.configured.facebook !== false,
+					youtube: payload.configured.youtube !== false,
 					x: payload.configured.x !== false
 				};
 			}
@@ -257,6 +313,30 @@
 			if (!res.ok) throw new Error(payload.error || 'Failed');
 			msg = `Connected Bluesky as ${payload.connection.handle}`;
 			appPassword = '';
+			closeConnectDialog();
+			await load();
+		} catch (e) {
+			report(humanizeError(e instanceof Error ? e.message : 'Failed'));
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function connectTelegram(e: Event) {
+		e.preventDefault();
+		loading = true;
+		clearErrors();
+		msg = null;
+		try {
+			const res = await fetch('/api/connections/telegram', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ botToken: telegramBotToken, chatId: telegramChatId })
+			});
+			const payload = await res.json();
+			if (!res.ok) throw new Error(payload.error || 'Failed');
+			msg = `Connected Telegram as ${payload.connection.displayName || payload.connection.handle}`;
+			telegramBotToken = '';
 			closeConnectDialog();
 			await load();
 		} catch (e) {
@@ -482,6 +562,7 @@
 
 	function clearDialogSecrets() {
 		appPassword = '';
+		telegramBotToken = '';
 		zernioApiKey = '';
 		appForm = {};
 		appFormError = null;
@@ -492,6 +573,9 @@
 		dialogErr = null;
 		modalForm = 'none';
 		setupPanel = null;
+		fbPickPendingId = null;
+		fbPages = [];
+		fbSelectedPageIds = [];
 		clearDialogSecrets();
 	}
 
@@ -556,6 +640,13 @@
 			modalForm = 'bluesky';
 			return;
 		}
+		if (account.platform === 'telegram') {
+			telegramChatId = account.handle ?? '';
+			telegramBotToken = '';
+			openConnectDialog();
+			modalForm = 'telegram';
+			return;
+		}
 		if (account.platform === 'mastodon') {
 			if (!account.instanceUrl) {
 				err = 'Missing instance URL — disconnect and connect again';
@@ -568,6 +659,8 @@
 			account.platform === 'linkedin' ||
 			account.platform === 'threads' ||
 			account.platform === 'instagram' ||
+			account.platform === 'facebook' ||
+			account.platform === 'youtube' ||
 			account.platform === 'x'
 		) {
 			if (needsSetup(account.platform, configured)) {
@@ -631,20 +724,91 @@
 	const setCompactLinks = (account: Connection, compactLinks: boolean) =>
 		setAccountSwitch(account, { compactLinks }, 'Could not change compact links');
 
+	async function openFacebookPagePicker(pendingId: string) {
+		loading = true;
+		err = null;
+		try {
+			const res = await fetch(
+				`/api/connections/facebook/pages?pending=${encodeURIComponent(pendingId)}`
+			);
+			const payload = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				err = humanizeError(payload.error || 'Could not load Facebook Pages');
+				return;
+			}
+			const list = Array.isArray(payload.pages) ? (payload.pages as FacebookPageChoice[]) : [];
+			if (!list.length) {
+				err = 'No Facebook Pages available to connect';
+				return;
+			}
+			fbPickPendingId = pendingId;
+			fbPages = list;
+			fbSelectedPageIds = list.map((p) => p.id);
+			openConnectDialog();
+			modalForm = 'facebook_pages';
+		} catch {
+			err = 'Could not load Facebook Pages — try connecting again';
+		} finally {
+			loading = false;
+		}
+	}
+
+	function toggleFbPage(id: string) {
+		if (fbSelectedPageIds.includes(id)) {
+			fbSelectedPageIds = fbSelectedPageIds.filter((x) => x !== id);
+		} else {
+			fbSelectedPageIds = [...fbSelectedPageIds, id];
+		}
+	}
+
+	async function confirmFacebookPages(e: Event) {
+		e.preventDefault();
+		if (!fbPickPendingId || !fbSelectedPageIds.length) return;
+		loading = true;
+		dialogErr = null;
+		try {
+			const res = await fetch('/api/connections/facebook/pages', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ pendingId: fbPickPendingId, pageIds: fbSelectedPageIds })
+			});
+			const payload = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				dialogErr = humanizeError(payload.error || 'Could not connect selected Pages');
+				return;
+			}
+			const count = Number(payload.connected ?? fbSelectedPageIds.length);
+			fbPickPendingId = null;
+			fbPages = [];
+			fbSelectedPageIds = [];
+			closeConnectDialog();
+			msg = count === 1 ? 'Connected Facebook Page' : `Connected ${count} Facebook Pages`;
+			await load();
+		} catch {
+			dialogErr = 'Could not connect selected Pages — try again';
+		} finally {
+			loading = false;
+		}
+	}
+
 	onMount(() => {
 		const params = page.url.searchParams;
 		const connected = params.get('connected');
 		const failure = params.get('error');
+		const fbPick = params.get('fb_pick');
 		if (connected) msg = `Connected ${platformName(connected)}`;
 		if (failure) err = humanizeError(failure);
 		// Read once, then drop them from the address bar. The callback redirect
 		// is a full page load, so a stale `?error=` used to be replayed on every
 		// reload — an old failure sitting above a connection that has since
 		// succeeded, which reads as "still broken" and cannot be dismissed.
-		if (connected || failure) {
+		if (connected || failure || fbPick) {
 			const url = new URL(page.url.href);
 			url.search = '';
 			history.replaceState(history.state, '', url);
+		}
+		if (fbPick) {
+			void openFacebookPagePicker(fbPick);
 		}
 	});
 </script>
@@ -1320,6 +1484,55 @@
 						>{loading ? 'Connecting…' : 'Connect Bluesky'}</button
 					>
 				</form>
+			{:else if modalForm === 'telegram'}
+				<form onsubmit={connectTelegram} class="space-y-3">
+					<button
+						type="button"
+						onclick={backToPlatforms}
+						class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
+						>← All platforms</button
+					>
+					<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">Telegram</h3>
+					<ol class="list-decimal space-y-1 pl-4 text-xs font-medium text-stone-500">
+						<li>
+							Message <a
+								href="https://t.me/BotFather"
+								target="_blank"
+								rel="noreferrer"
+								class="underline">@BotFather</a
+							>
+							on Telegram and run <code class="font-mono">/newbot</code> to get a bot token.
+						</li>
+						<li>Add the bot as an administrator of your channel with Post Messages permission.</li>
+						<li>Paste the bot token and your channel @username (or numeric chat ID) below.</li>
+					</ol>
+					<input
+						type="text"
+						placeholder="@mychannel or -1001234567890"
+						aria-label="Telegram channel or chat ID"
+						bind:value={telegramChatId}
+						class="w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5 text-sm font-bold text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
+						required
+					/>
+					<input
+						type="password"
+						placeholder="Bot token (123456789:ABC…)"
+						aria-label="Telegram bot token"
+						bind:value={telegramBotToken}
+						class="w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5 text-sm font-bold text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
+						required
+						autocomplete="off"
+					/>
+					{#if dialogErr}
+						<p class="text-sm text-red-600" role="alert">{dialogErr}</p>
+					{/if}
+					<button
+						type="submit"
+						disabled={loading}
+						class="w-full rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white transition-all hover:bg-stone-800 disabled:opacity-50"
+						>{loading ? 'Connecting…' : 'Connect Telegram'}</button
+					>
+				</form>
 			{:else if modalForm === 'zernio'}
 				<div class="space-y-4">
 					<button
@@ -1455,6 +1668,56 @@
 						<p class="text-sm text-red-600" role="alert">{dialogErr}</p>
 					{/if}
 				</div>
+			{:else if modalForm === 'facebook_pages'}
+				<form onsubmit={confirmFacebookPages} class="space-y-3" data-testid="facebook-page-picker">
+					<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
+						Choose Facebook Pages
+					</h3>
+					<p class="text-xs font-medium text-stone-500">
+						Pick which Pages you want to post to from CogSend.
+					</p>
+					<div class="max-h-64 space-y-1.5 overflow-y-auto">
+						{#each fbPages as p (p.id)}
+							<label
+								class="flex cursor-pointer items-center gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2 text-left transition-colors hover:bg-stone-100"
+							>
+								<input
+									type="checkbox"
+									checked={fbSelectedPageIds.includes(p.id)}
+									onchange={() => toggleFbPage(p.id)}
+									class="h-4 w-4 rounded border-stone-300 text-stone-900 focus:ring-stone-400"
+								/>
+								<AccountAvatar
+									platform="facebook"
+									displayName={p.name}
+									handle={p.username ? `@${p.username}` : p.name}
+									avatarUrl={p.avatarUrl}
+									size={32}
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="block truncate text-sm font-bold text-stone-900">{p.name}</span>
+									{#if p.username}
+										<span class="block truncate text-xs text-stone-500">@{p.username}</span>
+									{/if}
+								</span>
+							</label>
+						{/each}
+					</div>
+					{#if dialogErr}
+						<p class="text-sm text-red-600" role="alert">{dialogErr}</p>
+					{/if}
+					<button
+						type="submit"
+						disabled={loading || fbSelectedPageIds.length === 0}
+						class="w-full rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white transition-all hover:bg-stone-800 disabled:opacity-50"
+					>
+						{loading
+							? 'Connecting…'
+							: fbSelectedPageIds.length === 1
+								? 'Connect 1 Page'
+								: `Connect ${fbSelectedPageIds.length} Pages`}
+					</button>
+				</form>
 			{:else}
 				<form onsubmit={connectMastodon} class="space-y-3">
 					<button

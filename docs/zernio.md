@@ -1,6 +1,6 @@
 # Connect through Zernio
 
-LinkedIn, Threads, Instagram and X normally need a developer app of your own before CogSend can post to them ([OAuth apps](oauth-apps.md)). [Zernio](https://zernio.link/cogsend?utm_source=cogsend&utm_medium=sponsorship&utm_campaign=cogsend-integration&utm_content=provider-guide) is a way around that: it already has approved apps for X, Threads, Instagram, LinkedIn and Bluesky, and CogSend can publish through them instead.
+LinkedIn, Threads, Instagram, Facebook, YouTube and X normally need a developer app of your own before CogSend can post to them ([OAuth apps](oauth-apps.md)). [Zernio](https://zernio.link/cogsend?utm_source=cogsend&utm_medium=sponsorship&utm_campaign=cogsend-integration&utm_content=provider-guide) is a way around that: it already has approved apps for X, Threads, Instagram, Facebook, YouTube, LinkedIn and Bluesky, and CogSend can publish through them instead.
 
 Nothing else changes. You still write, schedule and retry in CogSend, and your posts and history stay on your Cloudflare account; Zernio only carries the publish. Zernio has a free plan, though connecting X needs a card on your Zernio account ([pricing](https://zernio.link/cogsend-pricing?utm_source=cogsend&utm_medium=sponsorship&utm_campaign=cogsend-integration&utm_content=provider-guide-pricing)). Zernio also sponsors CogSend.
 
@@ -23,7 +23,7 @@ Each imported account behaves like any other: it gets its platform's tab in the 
 
 In the same panel, under **Connect a new account through Zernio**, pick the platform and the Zernio profile and press **Connect**. You approve CogSend on the platform, and come back to **Accounts** with the account added.
 
-The same option appears when you pick LinkedIn, Threads, Instagram or X on an instance that has no app set up for it: the setup steps end with a link to connect through Zernio instead.
+The same option appears when you pick LinkedIn, Threads, Instagram, Facebook, YouTube or X on an instance that has no app set up for it: the setup steps end with a link to connect through Zernio instead.
 
 Bluesky can only be imported for now. Connect it in Zernio's own dashboard first, then import it here.
 

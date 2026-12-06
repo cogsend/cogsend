@@ -7,6 +7,8 @@ import { GET as connectionsGET } from '../src/routes/api/connections/+server';
 import { POST as linkedinPOST } from '../src/routes/api/connections/linkedin/+server';
 import { POST as mastodonPOST } from '../src/routes/api/connections/mastodon/+server';
 import { POST as instagramPOST } from '../src/routes/api/connections/instagram/+server';
+import { POST as facebookPOST } from '../src/routes/api/connections/facebook/+server';
+import { POST as youtubePOST } from '../src/routes/api/connections/youtube/+server';
 import { POST as threadsPOST } from '../src/routes/api/connections/threads/+server';
 import { POST as xPOST } from '../src/routes/api/connections/x/+server';
 import { platformName } from '#lib/domain/platforms.js';
@@ -30,6 +32,10 @@ describe('connect routes', () => {
 		THREADS_APP_SECRET: 'threads-secret',
 		INSTAGRAM_APP_ID: 'ig-app',
 		INSTAGRAM_APP_SECRET: 'ig-secret',
+		FACEBOOK_APP_ID: 'fb-app',
+		FACEBOOK_APP_SECRET: 'fb-secret',
+		YOUTUBE_CLIENT_ID: 'yt-client',
+		YOUTUBE_CLIENT_SECRET: 'yt-secret',
 		X_CLIENT_ID: 'x-client',
 		X_CLIENT_SECRET: 'x-secret',
 		LINKEDIN_CLIENT_ID: 'li-client',
@@ -82,7 +88,15 @@ describe('connect routes', () => {
 	afterEach(() => vi.unstubAllGlobals());
 
 	it('refuses bearer credentials — connecting is session-only', async () => {
-		for (const handler of [mastodonPOST, threadsPOST, instagramPOST, xPOST, linkedinPOST]) {
+		for (const handler of [
+			mastodonPOST,
+			threadsPOST,
+			instagramPOST,
+			facebookPOST,
+			youtubePOST,
+			xPOST,
+			linkedinPOST
+		]) {
 			const res = await call(
 				handler,
 				{ instanceUrl: 'https://mastodon.example' },
@@ -100,6 +114,8 @@ describe('connect routes', () => {
 		for (const [handler, platform, secrets] of [
 			[threadsPOST, 'threads', ['THREADS_APP_ID', 'THREADS_APP_SECRET']],
 			[instagramPOST, 'instagram', ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET']],
+			[facebookPOST, 'facebook', ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET']],
+			[youtubePOST, 'youtube', ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET']],
 			[xPOST, 'x', ['X_CLIENT_ID']],
 			[linkedinPOST, 'linkedin', ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET']]
 		] as const) {
@@ -133,6 +149,8 @@ describe('connect routes', () => {
 		for (const [handler, platform] of [
 			[threadsPOST, 'threads'],
 			[instagramPOST, 'instagram'],
+			[facebookPOST, 'facebook'],
+			[youtubePOST, 'youtube'],
 			[xPOST, 'x'],
 			[linkedinPOST, 'linkedin']
 		] as const) {
@@ -173,7 +191,14 @@ describe('connect routes', () => {
 			secrets: Record<string, boolean>;
 			appUrl?: string;
 		};
-		expect(body.configured).toEqual({ linkedin: true, threads: true, instagram: true, x: true });
+		expect(body.configured).toEqual({
+			linkedin: true,
+			threads: true,
+			instagram: true,
+			facebook: true,
+			youtube: true,
+			x: true
+		});
 		expect(body.appUrl).toBe('https://cogsend.example.com/');
 		// Presence per secret, not just per platform: this is what lets the
 		// dialog name the missing half instead of repeating "no credentials".
@@ -194,6 +219,8 @@ describe('connect routes', () => {
 			linkedin: false,
 			threads: false,
 			instagram: false,
+			facebook: false,
+			youtube: false,
 			x: false
 		});
 		expect(Object.values(bareBody.secrets).some(Boolean)).toBe(false);

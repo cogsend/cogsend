@@ -1,0 +1,311 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+	isValidTelegramBotToken,
+	normalizeTelegramChatId,
+	ProviderError,
+	telegramPostUrl,
+	telegramProvider,
+	telegramVerifyBotAndChat
+} from '#lib/server/providers/index.js';
+import { altReaches } from '#lib/domain/alt-text.js';
+import { createTestAdmin, createTestDb, createTestMedia, TEST_ENV } from '#lib/server/db/test.js';
+import { POST as connectTelegramPOST } from '../src/routes/api/connections/telegram/+server';
+import { POST as verifyPOST } from '../src/routes/api/connections/[id]/verify/+server';
+
+const VALID_TOKEN = '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789';
+
+function jsonResponse(body: unknown, status = 200): Response {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: { 'content-type': 'application/json' }
+	});
+}
+
+describe('telegram helpers', () => {
+	it('normalizes channel usernames, t.me links, and numeric chat ids', () => {
+		expect(normalizeTelegramChatId('@mychannel')).toBe('@mychannel');
+		expect(normalizeTelegramChatId('mychannel')).toBe('@mychannel');
+		expect(normalizeTelegramChatId('https://t.me/mychannel/')).toBe('@mychannel');
+		expect(normalizeTelegramChatId('t.me/my_channel_1')).toBe('@my_channel_1');
+		expect(normalizeTelegramChatId('-1001234567890')).toBe('-1001234567890');
+		expect(normalizeTelegramChatId('not a channel!')).toBe('');
+		expect(normalizeTelegramChatId('')).toBe('');
+	});
+
+	it('validates bot tokens and builds public permalinks only when a username exists', () => {
+		expect(isValidTelegramBotToken(VALID_TOKEN)).toBe(true);
+		expect(isValidTelegramBotToken('bad-token')).toBe(false);
+		expect(telegramPostUrl('mychannel', 42)).toBe('https://t.me/mychannel/42');
+		expect(telegramPostUrl('@mychannel', 42)).toBe('https://t.me/mychannel/42');
+		expect(telegramPostUrl(null, 42)).toBeUndefined();
+	});
+
+	it('marks Telegram as not taking alt text', () => {
+		expect(altReaches({ platform: 'telegram', viaZernio: false }, 'image')).toBe(false);
+		expect(altReaches({ platform: 'telegram', viaZernio: false }, 'video')).toBe(false);
+	});
+});
+
+describe('telegramVerifyBotAndChat', () => {
+	it('verifies a channel where the bot is an admin with post permission', async () => {
+		const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+			const url = String(input);
+			if (url.endsWith('/getMe')) {
+				return jsonResponse({ ok: true, result: { id: 99, is_bot: true, username: 'cogbot' } });
+			}
+			if (url.endsWith('/getChat')) {
+				return jsonResponse({
+					ok: true,
+					result: { id: -100555, type: 'channel', title: 'My Updates', username: 'myupdates' }
+				});
+			}
+			if (url.endsWith('/getChatMember')) {
+				return jsonResponse({
+					ok: true,
+					result: { status: 'administrator', can_post_messages: true }
+				});
+			}
+			throw new Error(`Unexpected URL: ${url}`);
+		}) as unknown as typeof fetch;
+
+		const res = await telegramVerifyBotAndChat({
+			botToken: VALID_TOKEN,
+			chatId: '@myupdates',
+			fetchImpl
+		});
+		expect(res).toEqual({
+			chatId: '-100555',
+			title: 'My Updates',
+			username: 'myupdates',
+			handle: '@myupdates',
+			chatType: 'channel',
+			botUsername: 'cogbot'
+		});
+	});
+
+	it('rejects a channel when the bot lacks post permission', async () => {
+		const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+			const url = String(input);
+			if (url.endsWith('/getMe')) {
+				return jsonResponse({ ok: true, result: { id: 99, is_bot: true } });
+			}
+			if (url.endsWith('/getChat')) {
+				return jsonResponse({ ok: true, result: { id: -100555, type: 'channel', title: 'News' } });
+			}
+			return jsonResponse({
+				ok: true,
+				result: { status: 'administrator', can_post_messages: false }
+			});
+		}) as unknown as typeof fetch;
+
+		await expect(
+			telegramVerifyBotAndChat({ botToken: VALID_TOKEN, chatId: '-100555', fetchImpl })
+		).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+	});
+});
+
+describe('telegramProvider', () => {
+	it('validates text limits, caption limits, and media constraints', () => {
+		expect(telegramProvider.validate({ text: 'Hello Telegram' })).toEqual([]);
+		expect(telegramProvider.validate({ text: '' })).toEqual([
+			expect.objectContaining({ code: 'empty' })
+		]);
+		expect(telegramProvider.validate({ text: 'a'.repeat(4097) })).toEqual([
+			expect.objectContaining({ code: 'too_long' })
+		]);
+		expect(
+			telegramProvider.validate({
+				text: 'a'.repeat(1025),
+				media: [{ mime: 'image/png', size: 100 }]
+			})
+		).toEqual([expect.objectContaining({ code: 'too_long' })]);
+		expect(
+			telegramProvider.validate({
+				text: 'caption',
+				media: [
+					{ mime: 'video/mp4', size: 100 },
+					{ mime: 'image/png', size: 100 }
+				]
+			})
+		).toEqual([expect.objectContaining({ code: 'media_mix' })]);
+		expect(
+			telegramProvider.validate({
+				text: 'big',
+				media: [{ mime: 'image/jpeg', size: 11_000_000 }]
+			})
+		).toEqual([expect.objectContaining({ code: 'media_size' })]);
+	});
+
+	it('publishes flattened text posts with sendMessage and returns permalink for public channels', async () => {
+		let sentBody: Record<string, unknown> | null = null;
+		const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			expect(String(input)).toContain('/sendMessage');
+			sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			return jsonResponse({ ok: true, result: { message_id: 77 } });
+		}) as unknown as typeof fetch;
+
+		const result = await telegramProvider.publish(
+			{ text: 'Part 1', thread: [{ text: 'Part 1' }, { text: 'Part 2' }] },
+			{
+				telegramBotToken: VALID_TOKEN,
+				telegramChatId: '-100555',
+				telegramChatUsername: 'myupdates'
+			},
+			undefined,
+			fetchImpl
+		);
+		expect(sentBody).toEqual({ chat_id: '-100555', text: 'Part 1\n\nPart 2' });
+		expect(result).toEqual({ remotePostId: '77', remoteUrl: 'https://t.me/myupdates/77' });
+	});
+
+	it('publishes single photo via sendPhoto, GIF via sendAnimation, and multiple images via sendMediaGroup', async () => {
+		const methods: string[] = [];
+		const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+			const url = String(input);
+			const method = url.split('/').pop()!;
+			methods.push(method);
+			if (method === 'sendMediaGroup') {
+				return jsonResponse({ ok: true, result: [{ message_id: 101 }, { message_id: 102 }] });
+			}
+			return jsonResponse({ ok: true, result: { message_id: 100 } });
+		}) as unknown as typeof fetch;
+
+		const creds = { telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' };
+		await telegramProvider.publish(
+			{ text: 'Photo', media: [{ mime: 'image/png', bytes: new Uint8Array([1, 2]) }] },
+			creds,
+			undefined,
+			fetchImpl
+		);
+		await telegramProvider.publish(
+			{ text: 'Gif', media: [{ mime: 'image/gif', bytes: new Uint8Array([1, 2]) }] },
+			creds,
+			undefined,
+			fetchImpl
+		);
+		const group = await telegramProvider.publish(
+			{
+				text: 'Album',
+				media: [
+					{ mime: 'image/jpeg', bytes: new Uint8Array([1]) },
+					{ mime: 'image/png', bytes: new Uint8Array([2]) }
+				]
+			},
+			creds,
+			undefined,
+			fetchImpl
+		);
+		expect(methods).toEqual(['sendPhoto', 'sendAnimation', 'sendMediaGroup']);
+		expect(group.remotePostId).toBe('101');
+		expect(group.remoteUrl).toBeUndefined();
+	});
+
+	it('classifies 429 retry_after as retryable rate_limited and 401 as auth', async () => {
+		const rateLimitedFetch = vi.fn(async () =>
+			jsonResponse(
+				{
+					ok: false,
+					error_code: 429,
+					description: 'Too Many Requests',
+					parameters: { retry_after: 12 }
+				},
+				429
+			)
+		) as unknown as typeof fetch;
+		try {
+			await telegramProvider.publish(
+				{ text: 'hi' },
+				{ telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' },
+				undefined,
+				rateLimitedFetch
+			);
+			expect.unreachable();
+		} catch (err) {
+			expect(err).toBeInstanceOf(ProviderError);
+			expect((err as ProviderError).code).toBe('rate_limited');
+			expect((err as ProviderError).retryAfterMs).toBe(12_000);
+		}
+
+		const authFetch = vi.fn(async () =>
+			jsonResponse({ ok: false, error_code: 401, description: 'Unauthorized' }, 401)
+		) as unknown as typeof fetch;
+		await expect(
+			telegramProvider.publish(
+				{ text: 'hi' },
+				{ telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' },
+				undefined,
+				authFetch
+			)
+		).rejects.toMatchObject({ status: 401, code: 'auth' });
+	});
+});
+
+describe('telegram connect and verify routes', () => {
+	it('connects and verifies a Telegram channel via session', async () => {
+		const { db, close } = await createTestDb();
+		try {
+			const admin = await createTestAdmin(db, { totpEnabled: true });
+			const user = {
+				id: admin.id,
+				email: admin.email,
+				timezone: admin.timezone,
+				totpEnabled: true,
+				mfaVerified: true
+			};
+			const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+				const url = String(input);
+				if (url.endsWith('/getMe')) {
+					return jsonResponse({ ok: true, result: { id: 99, is_bot: true, username: 'cogbot' } });
+				}
+				if (url.endsWith('/getChat')) {
+					return jsonResponse({
+						ok: true,
+						result: { id: -100777, type: 'channel', title: 'CogSend News', username: 'cogsendnews' }
+					});
+				}
+				if (url.endsWith('/getChatMember')) {
+					return jsonResponse({
+						ok: true,
+						result: { status: 'administrator', can_post_messages: true }
+					});
+				}
+				throw new Error(`Unexpected fetch: ${url}`);
+			});
+
+			const locals = {
+				user,
+				authMethod: 'session',
+				db,
+				env: TEST_ENV,
+				media: createTestMedia()
+			};
+			const connectRes = await connectTelegramPOST({
+				request: new Request('https://cogsend.example/api/connections/telegram', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ botToken: VALID_TOKEN, chatId: '@cogsendnews' })
+				}),
+				locals
+			} as never);
+			expect(connectRes.status).toBe(200);
+			const connected = (await connectRes.json()) as {
+				connection: { id: string; platform: string; handle: string; displayName: string };
+			};
+			expect(connected.connection).toMatchObject({
+				platform: 'telegram',
+				handle: '@cogsendnews',
+				displayName: 'CogSend News'
+			});
+
+			const verifyRes = await verifyPOST({
+				params: { id: connected.connection.id },
+				locals
+			} as never);
+			expect(verifyRes.status).toBe(200);
+			expect(await verifyRes.json()).toEqual({ ok: true, status: 'active' });
+			fetchSpy.mockRestore();
+		} finally {
+			close();
+		}
+	});
+});

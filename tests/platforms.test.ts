@@ -17,7 +17,10 @@ describe('platforms', () => {
 		expect(isPlatformId('linkedin')).toBe(true);
 		expect(isPlatformId('threads')).toBe(true);
 		expect(isPlatformId('instagram')).toBe(true);
+		expect(isPlatformId('facebook')).toBe(true);
+		expect(isPlatformId('youtube')).toBe(true);
 		expect(isPlatformId('x')).toBe(true);
+		expect(isPlatformId('telegram')).toBe(true);
 		expect(isPlatformId('twitter')).toBe(false);
 	});
 
@@ -28,30 +31,42 @@ describe('platforms', () => {
 		expect(supportsThreads('threads')).toBe(true);
 		expect(supportsThreads('linkedin')).toBe(false);
 		expect(supportsThreads('instagram')).toBe(false);
+		expect(supportsThreads('facebook')).toBe(false);
+		expect(supportsThreads('youtube')).toBe(false);
+		expect(supportsThreads('telegram')).toBe(false);
 	});
 
 	it('preview priority covers every platform exactly once', () => {
 		expect([...PREVIEW_PRIORITY].sort()).toEqual([
 			'bluesky',
+			'facebook',
 			'instagram',
 			'linkedin',
 			'mastodon',
+			'telegram',
 			'threads',
-			'x'
+			'x',
+			'youtube'
 		]);
 	});
 
-	it('orders X first, then threads, instagram, linkedin, mastodon, bluesky', () => {
+	it('orders X first, then threads, instagram, facebook, youtube, linkedin, mastodon, bluesky, telegram', () => {
 		expect([...PLATFORM_ORDER]).toEqual([
 			'x',
 			'threads',
 			'instagram',
+			'facebook',
+			'youtube',
 			'linkedin',
 			'mastodon',
-			'bluesky'
+			'bluesky',
+			'telegram'
 		]);
 		expect(platformRank('x')).toBe(0);
-		expect(platformRank('bluesky')).toBe(5);
+		expect(platformRank('facebook')).toBe(3);
+		expect(platformRank('youtube')).toBe(4);
+		expect(platformRank('bluesky')).toBe(7);
+		expect(platformRank('telegram')).toBe(8);
 		expect(platformRank('unknown')).toBe(99);
 	});
 });

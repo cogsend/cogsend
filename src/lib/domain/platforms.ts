@@ -1,13 +1,25 @@
-export type PlatformId = 'mastodon' | 'bluesky' | 'linkedin' | 'threads' | 'instagram' | 'x';
+export type PlatformId =
+	| 'mastodon'
+	| 'bluesky'
+	| 'linkedin'
+	| 'threads'
+	| 'instagram'
+	| 'facebook'
+	| 'youtube'
+	| 'x'
+	| 'telegram';
 
-/** Canonical display order everywhere: X first, then Threads, Instagram, LinkedIn, Mastodon, Bluesky. */
+/** Canonical display order everywhere: X first, then Threads, Instagram, Facebook, YouTube, LinkedIn, Mastodon, Bluesky, Telegram. */
 export const PLATFORM_ORDER: PlatformId[] = [
 	'x',
 	'threads',
 	'instagram',
+	'facebook',
+	'youtube',
 	'linkedin',
 	'mastodon',
-	'bluesky'
+	'bluesky',
+	'telegram'
 ];
 
 /** The same set, for validation and iteration. Derived so the platform list
@@ -23,9 +35,12 @@ export const PREVIEW_PRIORITY: PlatformId[] = [
 	'x',
 	'threads',
 	'instagram',
+	'facebook',
+	'youtube',
 	'linkedin',
 	'mastodon',
-	'bluesky'
+	'bluesky',
+	'telegram'
 ];
 
 /** Sort rank for a platform id; unknown platforms sink to the end, stable. */
@@ -44,6 +59,7 @@ export function supportsThreads(platform: string): boolean {
 
 export function platformName(p: string): string {
 	if (p === 'linkedin') return 'LinkedIn';
+	if (p === 'youtube') return 'YouTube';
 	if (p === 'x') return 'X';
 	return p.charAt(0).toUpperCase() + p.slice(1);
 }

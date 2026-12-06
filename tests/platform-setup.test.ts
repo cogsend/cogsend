@@ -27,12 +27,26 @@ import {
  * checked here; the connect routes are checked against the same data in
  * tests/connections-connect.test.ts.
  */
-const all: PlatformConfigured = { linkedin: true, threads: true, instagram: true, x: true };
-const none: PlatformConfigured = { linkedin: false, threads: false, instagram: false, x: false };
+const all: PlatformConfigured = {
+	linkedin: true,
+	threads: true,
+	instagram: true,
+	facebook: true,
+	youtube: true,
+	x: true
+};
+const none: PlatformConfigured = {
+	linkedin: false,
+	threads: false,
+	instagram: false,
+	facebook: false,
+	youtube: false,
+	x: false
+};
 
 describe('platform setup data', () => {
 	it('knows the four platforms that need an app, and only those', () => {
-		for (const id of ['linkedin', 'threads', 'instagram', 'x'])
+		for (const id of ['linkedin', 'threads', 'instagram', 'facebook', 'youtube', 'x'])
 			expect(isOAuthPlatform(id)).toBe(true);
 		// Mastodon registers its app per instance and Bluesky takes an app
 		// password: neither can be blocked on missing credentials.
@@ -41,7 +55,14 @@ describe('platform setup data', () => {
 			expect(setupFor(id)).toBeNull();
 			expect(needsSetup(id, none)).toBe(false);
 		}
-		expect(Object.keys(PLATFORM_SETUP)).toEqual(['linkedin', 'threads', 'instagram', 'x']);
+		expect(Object.keys(PLATFORM_SETUP)).toEqual([
+			'linkedin',
+			'threads',
+			'instagram',
+			'facebook',
+			'youtube',
+			'x'
+		]);
 	});
 
 	it('only asks for a platform when the deployment lacks it', () => {
@@ -114,6 +135,10 @@ describe('platform setup data', () => {
 			'THREADS_APP_SECRET',
 			'INSTAGRAM_APP_ID',
 			'INSTAGRAM_APP_SECRET',
+			'FACEBOOK_APP_ID',
+			'FACEBOOK_APP_SECRET',
+			'YOUTUBE_CLIENT_ID',
+			'YOUTUBE_CLIENT_SECRET',
 			'X_CLIENT_ID',
 			'X_CLIENT_SECRET'
 		]);
@@ -161,6 +186,8 @@ describe('platform setup data', () => {
 			linkedin: platformConfigured('linkedin', present),
 			threads: platformConfigured('threads', present),
 			instagram: platformConfigured('instagram', present),
+			facebook: platformConfigured('facebook', present),
+			youtube: platformConfigured('youtube', present),
 			x: platformConfigured('x', present)
 		};
 		expect(needsSetup('x', configured)).toBe(false);
@@ -186,17 +213,17 @@ describe('platform setup data', () => {
 describe('empty-state sentence', () => {
 	it('lists only the platforms that can be connected', () => {
 		expect(emptyStateSentence(all)).toBe(
-			'No accounts yet. Connect Bluesky, Mastodon, LinkedIn, Threads, Instagram, or X to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, Telegram, LinkedIn, Threads, Instagram, Facebook, YouTube, or X to start posting.'
 		);
 		// The case behind the change: no app credentials anywhere, so naming
 		// LinkedIn, Threads or X would offer something this deployment cannot do.
 		expect(emptyStateSentence(none)).toBe(
-			'No accounts yet. Connect Bluesky or Mastodon to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, or Telegram to start posting.'
 		);
 		expect(emptyStateSentence({ ...none, linkedin: true })).toBe(
-			'No accounts yet. Connect Bluesky, Mastodon, or LinkedIn to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, Telegram, or LinkedIn to start posting.'
 		);
-		expect(connectableNames(none)).toEqual(['Bluesky', 'Mastodon']);
+		expect(connectableNames(none)).toEqual(['Bluesky', 'Mastodon', 'Telegram']);
 	});
 
 	it('joins names the way the sentence reads', () => {

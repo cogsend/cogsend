@@ -157,7 +157,10 @@ const expectedOutputFields: Record<string, string[]> = {
 		'linkedin',
 		'threads',
 		'instagram',
+		'facebook',
+		'youtube',
 		'x',
+		'telegram',
 		'issues'
 	],
 	publish_draft: ['results', 'stopped', 'stoppedError', 'draft'],

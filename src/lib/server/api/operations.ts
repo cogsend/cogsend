@@ -16,6 +16,10 @@ import {
 	validateLinkedinText,
 	validateMastodonText,
 	validateInstagramText,
+	validateFacebookText,
+	validateYoutubeText,
+	YOUTUBE_MAX_TITLE_CHARS,
+	validateTelegramText,
 	validateThreadsText,
 	validateXText
 } from '#lib/domain/validation/text.js';
@@ -136,7 +140,10 @@ export function validatePost(input: {
 		linkedin = validateLinkedinText(text),
 		threads = validateThreadsText(text),
 		instagram = validateInstagramText(text),
-		x = validateXText(text);
+		facebook = validateFacebookText(text),
+		youtube = validateYoutubeText(text),
+		x = validateXText(text),
+		telegram = validateTelegramText(text);
 	const issues =
 		platform && isPlatformId(platform)
 			? getProvider(platform).validate({ text }, { maxCharacters })
@@ -149,7 +156,10 @@ export function validatePost(input: {
 		linkedin,
 		threads,
 		instagram,
+		facebook,
+		youtube,
 		x,
+		telegram,
 		issues
 	};
 }
@@ -491,8 +501,8 @@ export async function rescheduleDelivery(
 
 // 12 bound parameters per media row; D1 caps a query at 100.
 const MEDIA_INSERT_CHUNK = 8;
-const VARIANT_PLATFORMS = new Set(['mastodon', 'bluesky', 'linkedin', 'threads', 'instagram', 'x']);
 const VISIBILITIES = new Set(['public', 'unlisted', 'private', 'direct']);
+const YOUTUBE_PRIVACIES = new Set(['public', 'unlisted', 'private']);
 
 export async function listDrafts(
 	ctx: OperationContext,
@@ -731,6 +741,19 @@ function validateVariantOptions(options: unknown): string | null {
 		return 'threadSegments must be an array of strings';
 	const topic = validateThreadsTopic(value.topicTag);
 	if (!topic.ok) return topic.error;
+	if (value.youtubeTitle !== undefined && value.youtubeTitle !== null) {
+		if (typeof value.youtubeTitle !== 'string') return 'youtubeTitle must be a string';
+		if (countGraphemes(value.youtubeTitle.trim()) > YOUTUBE_MAX_TITLE_CHARS) {
+			return `YouTube title max ${YOUTUBE_MAX_TITLE_CHARS} characters`;
+		}
+	}
+	if (
+		value.youtubePrivacy !== undefined &&
+		value.youtubePrivacy !== null &&
+		(typeof value.youtubePrivacy !== 'string' || !YOUTUBE_PRIVACIES.has(value.youtubePrivacy))
+	) {
+		return 'youtubePrivacy must be public, unlisted, or private';
+	}
 	return null;
 }
 
@@ -772,10 +795,15 @@ export async function setDraftVariant(
 		if (!body.ok) invalid(body.error);
 	}
 	const platform = String(fields.platform || '');
-	if (!VARIANT_PLATFORMS.has(platform))
-		invalid('platform must be mastodon, bluesky, linkedin, threads, instagram, or x');
+	if (!isPlatformId(platform)) invalid('Unsupported platform');
 	if (platform !== 'threads' && options.topicTag !== undefined && options.topicTag !== null)
 		invalid('Topic tags are only for Threads');
+	if (
+		platform !== 'youtube' &&
+		((options.youtubeTitle !== undefined && options.youtubeTitle !== null) ||
+			(options.youtubePrivacy !== undefined && options.youtubePrivacy !== null))
+	)
+		invalid('YouTube options are only for YouTube');
 	const existing = await first(
 		ctx.db
 			.select()
