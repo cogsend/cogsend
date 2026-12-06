@@ -186,17 +186,17 @@ describe('platform setup data', () => {
 describe('empty-state sentence', () => {
 	it('lists only the platforms that can be connected', () => {
 		expect(emptyStateSentence(all)).toBe(
-			'No accounts yet. Connect Bluesky, Mastodon, LinkedIn, Threads, Instagram, or X to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, Telegram, LinkedIn, Threads, Instagram, or X to start posting.'
 		);
 		// The case behind the change: no app credentials anywhere, so naming
 		// LinkedIn, Threads or X would offer something this deployment cannot do.
 		expect(emptyStateSentence(none)).toBe(
-			'No accounts yet. Connect Bluesky or Mastodon to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, or Telegram to start posting.'
 		);
 		expect(emptyStateSentence({ ...none, linkedin: true })).toBe(
-			'No accounts yet. Connect Bluesky, Mastodon, or LinkedIn to start posting.'
+			'No accounts yet. Connect Bluesky, Mastodon, Telegram, or LinkedIn to start posting.'
 		);
-		expect(connectableNames(none)).toEqual(['Bluesky', 'Mastodon']);
+		expect(connectableNames(none)).toEqual(['Bluesky', 'Mastodon', 'Telegram']);
 	});
 
 	it('joins names the way the sentence reads', () => {
