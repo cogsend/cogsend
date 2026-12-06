@@ -1,8 +1,8 @@
 {
 	"name": "cogsend",
 	"private": true,
-	"version": "1.33.1",
-	"description": "Minimal social scheduler for Mastodon, Bluesky, LinkedIn, Threads, Instagram, and X. SvelteKit on Cloudflare Workers, D1, and R2.",
+	"version": "1.34.0",
+	"description": "Minimal social scheduler for Mastodon, Bluesky, Telegram, LinkedIn, Threads, Instagram, Facebook, YouTube, and X. SvelteKit on Cloudflare Workers, D1, and R2.",
 	"license": "MIT",
 	"author": "DeepakNess <me@deepakness.com> (https://github.com/deepakness)",
 	"repository": {
