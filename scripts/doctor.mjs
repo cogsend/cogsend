@@ -500,12 +500,13 @@ function checkNode() {
 
 /**
  * Which of the platforms that need an app registered at the provider
- * (LinkedIn, Threads, Instagram, X) this deployment could connect. Presence, not
+ * (LinkedIn, Threads, Instagram, Facebook, YouTube, X) this deployment could
+ * connect. Presence, not
  * validity: a wrong id still counts as set up and is rejected by the provider
  * when someone tries to connect.
  *
- * `ok` either way, on purpose. A deployment without them is complete — Mastodon
- * and Bluesky connect with what the user already has — so the line says what is
+ * `ok` either way, on purpose. A deployment without them is complete — Mastodon,
+ * Bluesky and Telegram connect with what the user already has — so the line says what is
  * possible rather than adding a warning to every fresh install.
  *
  * @param {string[]} secretNames
@@ -516,6 +517,8 @@ export function platformVerdict(secretNames) {
 		LinkedIn: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
 		Threads: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],
 		Instagram: ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
+		Facebook: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+		YouTube: ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
 		X: ['X_CLIENT_ID']
 	};
 	const missing = Object.entries(platforms)
@@ -525,8 +528,8 @@ export function platformVerdict(secretNames) {
 		return {
 			id: 'platforms',
 			status: 'ok',
-			label: 'LinkedIn, Threads, Instagram and X have app credentials',
-			detail: 'all six platforms can be connected'
+			label: 'LinkedIn, Threads, Instagram, Facebook, YouTube and X have app credentials',
+			detail: 'every platform can be connected'
 		};
 	}
 	const ready = Object.keys(platforms).filter((platform) => !missing.includes(platform));
@@ -536,7 +539,7 @@ export function platformVerdict(secretNames) {
 		label: `${missing.join(', ')}: no app credentials (optional)`,
 		detail: ready.length
 			? `${ready.join(', ')} can be connected`
-			: 'Mastodon and Bluesky can be connected',
+			: 'Mastodon, Bluesky and Telegram can be connected',
 		fix: 'docs/oauth-apps.md — register the app, then `npm run secrets:put`'
 	};
 }

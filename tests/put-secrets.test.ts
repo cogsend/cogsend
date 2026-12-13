@@ -159,6 +159,23 @@ process.stdin.resume();
 		]);
 	});
 
+	it('uploads every platform app credential the app reads', () => {
+		const { puts } = run(
+			[
+				'FACEBOOK_APP_ID=fb-id',
+				'FACEBOOK_APP_SECRET=fb-secret',
+				'YOUTUBE_CLIENT_ID=yt-id',
+				'YOUTUBE_CLIENT_SECRET=yt-secret'
+			].join('\n')
+		);
+		expect(puts.map((c) => c.args.at(-1))).toEqual([
+			'FACEBOOK_APP_ID',
+			'FACEBOOK_APP_SECRET',
+			'YOUTUBE_CLIENT_ID',
+			'YOUTUBE_CLIENT_SECRET'
+		]);
+	});
+
 	it('skips a localhost APP_URL and a missing SKIP_TOTP', () => {
 		const { result, puts } = run(
 			['APP_URL=http://localhost:5173', 'SKIP_TOTP=1', 'API_TOKEN=real'].join('\n')
