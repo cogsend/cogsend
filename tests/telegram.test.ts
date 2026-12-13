@@ -382,11 +382,15 @@ describe('telegram video', () => {
 		const bytes = new Uint8Array(3 * 1024 * 1024);
 		for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
 		await store.put('v.mp4', bytes, 'video/mp4');
-		const seen: { length: string | null; form: FormData }[] = [];
+		const seen: { length: string | null; sent: number; form: FormData }[] = [];
 		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const req = new Request(input, init);
 			expect(req.url).toContain('/sendVideo');
-			seen.push({ length: req.headers.get('content-length'), form: await req.formData() });
+			const body = await req.arrayBuffer();
+			const form = await new Response(body, {
+				headers: { 'content-type': req.headers.get('content-type') ?? '' }
+			}).formData();
+			seen.push({ length: req.headers.get('content-length'), sent: body.byteLength, form });
 			return jsonResponse({ ok: true, result: { message_id: 77 } });
 		}) as unknown as typeof fetch;
 
@@ -402,13 +406,13 @@ describe('telegram video', () => {
 		);
 
 		expect(result.remotePostId).toBe('77');
-		const { form, length } = seen[0];
+		const { form, length, sent } = seen[0];
 		expect(form.get('chat_id')).toBe('-100555');
 		expect(form.get('supports_streaming')).toBe('true');
 		expect(form.get('caption')).toBe('launch day\nwatch this');
 		const video = form.get('video') as File;
 		expect(video.name).toBe('video.mp4');
 		expect(Buffer.from(await video.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
-		expect(Number(length)).toBeGreaterThan(bytes.length);
+		expect(Number(length)).toBe(sent);
 	});
 });
