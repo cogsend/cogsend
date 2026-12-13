@@ -1,15 +1,18 @@
 import type { PageServerLoad } from './$types';
+import { connectErrorFrom } from '#lib/server/connect-error.js';
 import { listConnections } from '#lib/server/connection-list.js';
 import { requireUser } from '#lib/server/require.js';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals.user);
+	const connectError = await connectErrorFrom(url, locals.env.AUTH_SECRET);
 	// A Deploy-button install has no checkout to run `secrets:put` from.
 	const install = locals.bindings?.COGSEND_INSTALL === 'button' ? 'button' : 'other';
 	try {
 		return {
 			...(await listConnections(locals.db, locals.env, user.id)),
 			install,
+			connectError,
 			loadFailed: false
 		};
 	} catch (err) {
@@ -45,6 +48,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			},
 			appUrl: locals.env.APP_URL,
 			install,
+			connectError,
 			loadFailed: true
 		};
 	}

@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { PlatformId } from '#lib/domain/platforms.js';
 import { SESSION_COOKIE } from './auth';
 import { encryptJson } from './crypto';
+import { accountsErrorUrl } from './connect-error';
 import { first, newId, parseJson, type AppDb } from './db/client';
 import { connections, oauthPending } from './db/schema';
 import type { AppEnv } from './env';
@@ -96,11 +97,11 @@ export function findExistingConnection<
 export function createOAuthCallback(opts: OAuthCallbackOptions): RequestHandler {
 	return async ({ url, locals, cookies }) => {
 		const appUrl = locals.env.APP_URL.replace(/\/$/, '');
+		const secret = locals.env.AUTH_SECRET;
 		const code = url.searchParams.get('code');
 		const state = url.searchParams.get('state');
 		const error = url.searchParams.get('error');
-		if (error)
-			redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(error)}`, toAppOrigin(appUrl));
+		if (error) redirect(302, await accountsErrorUrl(appUrl, secret, error), toAppOrigin(appUrl));
 		if (!code || !state)
 			redirect(302, `${appUrl}/accounts?error=missing_code`, toAppOrigin(appUrl));
 
@@ -181,7 +182,7 @@ export function createOAuthCallback(opts: OAuthCallbackOptions): RequestHandler 
 		} catch (e) {
 			if (isRedirect(e)) throw e;
 			const message = e instanceof Error ? e.message : 'oauth_failed';
-			redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(message)}`, toAppOrigin(appUrl));
+			redirect(302, await accountsErrorUrl(appUrl, secret, message), toAppOrigin(appUrl));
 		}
 	};
 }

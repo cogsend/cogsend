@@ -797,7 +797,8 @@
 		const failure = params.get('error');
 		const fbPick = params.get('fb_pick');
 		if (connected) msg = `Connected ${platformName(connected)}`;
-		if (failure) err = humanizeError(failure);
+		// The server checked the message: one a callback signed, or fixed copy.
+		if (failure) err = humanizeError(data.connectError ?? 'Could not connect that account');
 		// Read once, then drop them from the address bar. The callback redirect
 		// is a full page load, so a stale `?error=` used to be replayed on every
 		// reload — an old failure sitting above a connection that has since
