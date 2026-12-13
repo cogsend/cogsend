@@ -16,6 +16,7 @@ describe('release check', () => {
 	const session = () => ({
 		db,
 		env: TEST_ENV,
+		authMethod: 'session',
 		user: { id: 'u1', email: 'a@localhost', timezone: 'UTC', totpEnabled: true, mfaVerified: true }
 	});
 
@@ -178,6 +179,20 @@ describe('release check', () => {
 			// The version this build reports comes from the vite define; a
 			// pre-release build (1.13.0-rc.1) carries its suffix.
 			expect(body.current).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+
+		// An API key reads the cached answer and cannot make GitHub be asked again.
+		const asked = gitHub({ feed: () => feedOf('v9.9.10') });
+		vi.stubGlobal('fetch', asked.fetchImpl);
+		try {
+			const keyed = (await releaseGET({
+				locals: { ...session(), authMethod: 'bearer', apiKeyScopes: ['read'] },
+				url: new URL('https://x/api/release?refresh=1')
+			} as never)) as Response;
+			expect(((await keyed.json()) as { latest: { tag: string } }).latest.tag).toBe('v9.9.9');
+			expect(asked.urls).toEqual([]);
 		} finally {
 			vi.unstubAllGlobals();
 		}
