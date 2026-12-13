@@ -799,6 +799,7 @@ export async function publishTarget(
 			Math.max(30_000, Math.floor(LEASE_REFRESH_MS / 2))
 		);
 		let result: PublishResult;
+		const credsSent = JSON.stringify(workingCreds);
 		try {
 			result = await provider.publish(
 				content,
@@ -829,6 +830,27 @@ export async function publishTarget(
 			);
 		} finally {
 			clearInterval(heartbeat);
+			// Bluesky refreshes an expired session mid-publish, which rotates its
+			// refresh token: keep the new one, or the next publish presents a dead
+			// token and has to sign in from scratch. Best effort, after the post.
+			if (JSON.stringify(workingCreds) !== credsSent) {
+				try {
+					await db
+						.update(connections)
+						.set({
+							credentialsEncrypted: await encryptJson(workingCreds, env.APP_ENCRYPTION_KEY),
+							updatedAt: new Date()
+						})
+						.where(
+							and(
+								eq(connections.id, conn.id),
+								eq(connections.credentialsEncrypted, currentCiphertext)
+							)
+						);
+				} catch (err) {
+					console.error('[publish] could not keep refreshed credentials', err);
+				}
+			}
 		}
 
 		const published = await db

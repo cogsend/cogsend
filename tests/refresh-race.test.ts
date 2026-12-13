@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { encryptJson } from '#lib/server/crypto.js';
+import { decryptJson, encryptJson } from '#lib/server/crypto.js';
 import { newId, type AppDb } from '#lib/server/db/client.js';
 import { connections, drafts, publishTargets, users } from '#lib/server/db/schema.js';
 import { createTestDb, createTestMedia, TEST_ENV } from '#lib/server/db/test.js';
@@ -125,5 +125,105 @@ describe('a refresh another publish already did', () => {
 		expect(seen).toEqual([]);
 		const [conn] = await db.select().from(connections).where(eq(connections.id, connId));
 		expect(conn.status).toBe('expired');
+	});
+});
+
+/**
+ * Bluesky refreshes a session that expires mid-publish, and that rotates its
+ * refresh token. The one stored before the publish is dead from then on.
+ */
+describe('a Bluesky session refreshed while publishing', () => {
+	let db: AppDb;
+	let close: () => void;
+	const store = createTestMedia();
+
+	beforeAll(async () => {
+		({ db, close } = await createTestDb());
+	});
+	afterAll(() => close());
+
+	const jwt = (exp: number) =>
+		`e30.${Buffer.from(JSON.stringify({ exp: Math.floor(exp / 1000) })).toString('base64url')}.sig`;
+
+	it('keeps the rotated refresh token for the next publish', async () => {
+		const now = new Date();
+		const userId = newId();
+		await db.insert(users).values({
+			id: userId,
+			email: 'sky@localhost',
+			passwordHash: 'x',
+			timezone: 'UTC',
+			createdAt: now,
+			updatedAt: now
+		});
+		const connId = newId();
+		await db.insert(connections).values({
+			id: connId,
+			userId,
+			platform: 'bluesky',
+			handle: 'me.bsky.social',
+			credentialsEncrypted: await encryptJson(
+				{
+					handle: 'me.bsky.social',
+					did: 'did:plc:me',
+					pdsHost: 'https://pds.test',
+					accessJwt: jwt(Date.now() + 60 * 60_000),
+					refreshJwt: 'stored-refresh'
+				},
+				TEST_ENV.APP_ENCRYPTION_KEY
+			),
+			metaJson: JSON.stringify({ did: 'did:plc:me' }),
+			status: 'active',
+			createdAt: now,
+			updatedAt: now
+		});
+		const draftId = newId();
+		await db.insert(drafts).values({
+			id: draftId,
+			userId,
+			baseBody: 'hello bluesky',
+			status: 'draft',
+			createdAt: now,
+			updatedAt: now
+		});
+		const targetId = newId();
+		await db.insert(publishTargets).values({
+			id: targetId,
+			draftId,
+			connectionId: connId,
+			status: 'pending',
+			attemptCount: 0,
+			createdAt: now,
+			updatedAt: now
+		});
+
+		let creates = 0;
+		const fetchImpl: FetchLike = async (input) => {
+			const url = typeof input === 'string' ? input : input.toString();
+			if (url.includes('com.atproto.server.refreshSession')) {
+				return Response.json({
+					accessJwt: jwt(Date.now() + 2 * 60 * 60_000),
+					refreshJwt: 'rotated-refresh',
+					did: 'did:plc:me'
+				});
+			}
+			if (url.includes('com.atproto.repo.createRecord') || url.includes('applyWrites')) {
+				creates += 1;
+				if (creates === 1) {
+					return Response.json({ error: 'ExpiredToken' }, { status: 401 });
+				}
+				return Response.json({ uri: 'at://did:plc:me/app.bsky.feed.post/1', cid: 'c1' });
+			}
+			return new Response('unmocked', { status: 404 });
+		};
+
+		const result = await publishTarget(db, TEST_ENV, store, targetId, { fetchImpl });
+		expect(result.status).toBe('published');
+		const [conn] = await db.select().from(connections).where(eq(connections.id, connId));
+		const stored = await decryptJson<{ refreshJwt: string }>(
+			conn.credentialsEncrypted,
+			TEST_ENV.APP_ENCRYPTION_KEY
+		);
+		expect(stored.refreshJwt).toBe('rotated-refresh');
 	});
 });
