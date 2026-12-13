@@ -94,7 +94,7 @@ reset button re-syncs it to the Global text.
 
 - **Mastodon:** the visibility (Public, Unlisted, Followers, Direct) and an optional content warning.
 - **Threads:** an optional topic tag, the single clickable topic Threads shows on a post. It takes up to 50 characters, without `.` or `&`, and a `#` in front is dropped. In a thread it goes on the first post.
-- **YouTube:** an optional video title (up to 100 characters; defaults to the first line of the post) and visibility (Public, Unlisted, Private). YouTube requires a single video; vertical videos up to 3 minutes are published as Shorts.
+- **YouTube:** an optional video title (up to 100 characters; defaults to the first line of the post) and visibility (Public, Unlisted, Private). YouTube refuses `<` and `>` in the title and in the post text. YouTube requires a single video; vertical videos up to 3 minutes are published as Shorts.
 
 ## Choosing accounts
 
