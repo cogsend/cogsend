@@ -1,3 +1,4 @@
+import { isMp4Brand } from '#lib/domain/media-limits.js';
 import { probeMp4 } from '#lib/domain/mp4-probe.js';
 
 /**
@@ -37,6 +38,8 @@ async function alreadyFits(file: File): Promise<boolean> {
 	// A fragmented file (some screen recorders) reads with no duration, and the
 	// server refuses what it cannot time; converting writes a plain one.
 	if (!facts || !facts.faststart || facts.videoCodec !== 'avc' || !facts.durationMs) return false;
+	// A QuickTime file named .mp4 plays, but the server stores only real MP4s.
+	if (!isMp4Brand(facts.brand)) return false;
 	if (facts.audioCodec && facts.audioCodec !== 'aac') return false;
 	if (Math.max(facts.width ?? 0, facts.height ?? 0) > MAX_EDGE) return false;
 	if ((facts.fps ?? 0) > MAX_FPS + 0.5) return false;

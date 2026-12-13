@@ -334,6 +334,15 @@ describe('video uploads', () => {
 		expect(await db.select().from(draftMedia).where(eq(draftMedia.draftId, draftId))).toEqual([]);
 	});
 
+	it('refuses a QuickTime file sent in parts, as the form route does', async () => {
+		const draftId = await newDraft();
+		const { res, body, claim } = await uploadWhole(draftId, buildMp4({ brand: 'qt  ' }));
+		expect(res.status).toBe(400);
+		expect(body.error).toBe('File does not look like an MP4 video');
+		expect(await media.get(String(claim.key))).toBeNull();
+		expect(await db.select().from(draftMedia).where(eq(draftMedia.draftId, draftId))).toEqual([]);
+	});
+
 	it('refuses a second video, or images, on the same card before any bytes move', async () => {
 		const draftId = await newDraft();
 		expect((await uploadWhole(draftId, buildMp4())).res.status).toBe(201);
