@@ -1,7 +1,7 @@
 import { utf8ByteLength } from '../bytes';
 import { blueskyRichText, type BlueskyLinkStyle } from '../bluesky-links';
 import { cleanUrl } from '../links';
-import { findRichText } from '../rich-text';
+import { findRichText, trimTrailing } from '../rich-text';
 import { splitThreadSegments } from '../thread-segments';
 
 export function countGraphemes(text: string): number {
@@ -102,12 +102,13 @@ export const THREADS_MAX_LINKS = 5;
 /** Distinct links in one Threads post, as the publish check counts them. */
 export function countThreadsLinks(text: string): number {
 	const links = text.match(/https?:\/\/[^\s]+/gi) ?? [];
-	return new Set(links.map((l) => l.replace(/[.,);:!?]+$/, '').toLowerCase())).size;
+	const trailing = new Set([...'.,);:!?']);
+	return new Set(links.map((l) => trimTrailing(l, (c) => trailing.has(c)).toLowerCase())).size;
 }
 
 /** The most links any one post of a Threads thread has. */
 export function mostThreadsLinksInAPost(body: string): number {
-	return Math.max(0, ...splitThreadSegments(body).map(countThreadsLinks));
+	return splitThreadSegments(body).reduce((most, s) => Math.max(most, countThreadsLinks(s)), 0);
 }
 
 export const X_CASHTAG_MESSAGE = 'X allows max 1 cashtag (e.g. $AAPL) per post';
@@ -120,7 +121,7 @@ export function countCashtags(text: string): number {
 
 /** The most cashtags any one post of an X thread has. */
 export function mostCashtagsInAPost(body: string): number {
-	return Math.max(0, ...splitThreadSegments(body).map(countCashtags));
+	return splitThreadSegments(body).reduce((most, s) => Math.max(most, countCashtags(s)), 0);
 }
 
 export const LINKEDIN_MAX_CHARS = 3000;
@@ -264,9 +265,13 @@ export function xWeightedLength(text: string): number {
 		if (!/^https?:\/\/[^/]/i.test(url)) continue;
 		links.push({ start: match.index, end: match.index + url.length, weight: () => X_URL_WEIGHT });
 	}
+	// Both lists run in text order, so one cursor finds an overlap in linear time.
+	const schemed = links.length;
+	let cursor = 0;
 	for (const entity of findRichText(normalized)) {
 		if (entity.type !== 'link' || !entity.bare) continue;
-		if (links.some((l) => entity.start < l.end && l.start < entity.end)) continue;
+		while (cursor < schemed && links[cursor].end <= entity.start) cursor++;
+		if (cursor < schemed && links[cursor].start < entity.end) continue;
 		links.push({
 			start: entity.start,
 			end: entity.end,

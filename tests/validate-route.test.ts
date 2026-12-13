@@ -38,6 +38,25 @@ describe('POST /api/validate limits', () => {
 		expect(res.status).toBe(413);
 	});
 
+	// Each of these took from seconds to minutes when a parser rescanned the
+	// whole text per character or per entity; linear parsers answer in well
+	// under a second, so the bound only catches a return to quadratic time.
+	it.each([
+		['a link ending in brackets', 'https://a' + ')'.repeat(199_990)],
+		['a link ending in dots and brackets', 'https://a' + '.)'.repeat(99_995)],
+		['a link ending in dots', 'https://a' + '.'.repeat(199_990) + 'x'],
+		['many bare links', 'a.co '.repeat(40_000)],
+		['many hashtags', '#a '.repeat(66_000)],
+		['a hashtag with a punctuation tail', '#a' + '!'.repeat(199_990) + 'x'],
+		['a mention with a dot tail', '@a' + '.'.repeat(199_990) + 'b'],
+		['a long run of spaces', ' '.repeat(199_999) + 'x']
+	])('analyses %s at the cap in linear time', async (_name, text) => {
+		const started = performance.now();
+		const res = await call(JSON.stringify({ text }));
+		expect(res.status).toBe(200);
+		expect(performance.now() - started).toBeLessThan(5_000);
+	});
+
 	it('still analyses a normal body', async () => {
 		const res = await call(JSON.stringify({ text: 'hello' }));
 		expect(res.status).toBe(200);

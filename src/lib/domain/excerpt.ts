@@ -22,8 +22,10 @@ function segmentGraphemes(text: string): string[] {
 
 export function draftExcerpt(body: string | null | undefined, max = 120): string {
 	// Thread delimiters read as noise in one-line lists: render as a separator.
+	// Whitespace collapses first: `\s*---` on a long run of spaces is quadratic.
 	const text = (body || '')
-		.replace(/\s*---\s*/g, ' · ')
+		.replace(/\s+/g, ' ')
+		.replace(/ ?--- ?/g, ' · ')
 		.replace(/\s+/g, ' ')
 		.trim();
 	if (!text) return 'Empty draft';
