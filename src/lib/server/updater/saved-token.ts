@@ -45,7 +45,11 @@ export async function savedTokenStatus(db: AppDb) {
 	return saved ? { hint: saved.hint, savedAt: saved.savedAt } : null;
 }
 
-/** Lock and keep `token`. The password must already be verified. */
+/**
+ * Lock and keep `token`. The password must already be verified. A copy the
+ * previous token was unlocked into goes too: replacing a token is often how a
+ * leaked one is retired, so the old one must not keep working for an update.
+ */
 export async function saveToken(db: AppDb, token: string, password: string, now = Date.now()) {
 	const salt = randomBytes(16);
 	const payload = await encryptSecret(token, await passwordKeyHex(password, salt));
@@ -55,6 +59,7 @@ export async function saveToken(db: AppDb, token: string, password: string, now 
 		hint: token.slice(-4),
 		savedAt: now
 	});
+	await clearUnlockedToken(db);
 	return { hint: token.slice(-4), savedAt: now };
 }
 
@@ -102,4 +107,8 @@ export async function tokenFromUnlockKey(db: AppDb, key: string, now = Date.now(
 	}
 }
 
-export { clearSavedToken as forgetToken };
+/** Forget the saved token, and any copy of it unlocked for an update. */
+export async function forgetToken(db: AppDb) {
+	await clearSavedToken(db);
+	await clearUnlockedToken(db);
+}
