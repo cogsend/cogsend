@@ -1010,12 +1010,15 @@ export const threadsProvider: PlatformProvider = {
 			const url = `https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token&access_token=${encodeURIComponent(creds.accessToken)}`;
 			const res = await fetchImpl(url, { method: 'GET' });
 			if (!res.ok) {
-				// Same contract as LinkedIn: auth rejection throws 401 so the
-				// connection is marked expired; transients keep current creds.
-				if (res.status === 400 || res.status === 401 || res.status === 403) {
+				// Meta sends throttling and bad-parameter answers as 400 too, so only
+				// a rejected token expires the account; anything else keeps the
+				// current one for the next try.
+				const err = threadsUpstreamError('Threads token refresh', res.status, await res.text());
+				if (err.code === 'auth') {
 					throw new ProviderError(`Threads token refresh rejected (${res.status}) — reconnect`, {
 						status: 401,
-						code: 'auth'
+						code: 'auth',
+						detail: err.detail
 					});
 				}
 				return creds;

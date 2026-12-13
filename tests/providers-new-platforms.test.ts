@@ -1729,6 +1729,45 @@ describe('threads media fetch retries', () => {
 	});
 });
 
+describe('threads token refresh', () => {
+	const soon = { accessToken: 'tok', threadsUserId: '123', expiresAt: Date.now() + 60_000 };
+	const answer = (body: unknown, status: number) =>
+		mockFetch({ refresh_access_token: () => Response.json(body, { status }) });
+
+	it('expires the account only when Meta rejects the token', async () => {
+		await expect(
+			threadsProvider.refreshIfNeeded!(
+				soon,
+				answer({ error: { code: 190, message: 'Error validating access token' } }, 400)
+			)
+		).rejects.toMatchObject({ code: 'auth', status: 401 });
+		await expect(
+			threadsProvider.refreshIfNeeded!(soon, answer({ error: { message: 'bad token' } }, 401))
+		).rejects.toMatchObject({ code: 'auth', status: 401 });
+	});
+
+	it('keeps the current token through throttling and other refusals', async () => {
+		const answers: [unknown, number][] = [
+			[{ error: { code: 4, message: 'Application request limit reached' } }, 400],
+			[{ error: { code: 100, message: 'Invalid parameter' } }, 400],
+			[{ error: { code: 2, message: 'Service temporarily unavailable' } }, 400],
+			[{ error: { code: 10, message: 'not now' } }, 403],
+			[{}, 503]
+		];
+		for (const [body, status] of answers) {
+			expect(await threadsProvider.refreshIfNeeded!(soon, answer(body, status))).toBe(soon);
+		}
+	});
+
+	it('renews a token near its end', async () => {
+		const renewed = await threadsProvider.refreshIfNeeded!(
+			soon,
+			answer({ access_token: 'renewed', expires_in: 5_184_000 }, 200)
+		);
+		expect(renewed.accessToken).toBe('renewed');
+	});
+});
+
 describe('linkedin little text and alt text', () => {
 	it('escapes every reserved character but keeps hashtags', () => {
 		expect(escapeLittleText('Launch (beta) today')).toBe('Launch \\(beta\\) today');
