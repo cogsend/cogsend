@@ -57,30 +57,74 @@ function expandShortIpv4(host: string): string | null {
 	return parts.join('.');
 }
 
-function hexWordToBytePair(word: string): [number, number] {
-	const n = parseInt(word, 16);
-	return [(n >> 8) & 255, n & 255];
+/**
+ * Ranges no public server sits in: documentation, benchmarking, multicast and
+ * reserved space. Checked only for an address written as one, not inside a
+ * hostname, where `239.1` is as likely to be a version number.
+ */
+function isReservedIpv4(ip: string): boolean {
+	const [a, b, c] = ip.split('.').map(Number);
+	if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+	if (a === 198 && (b === 18 || b === 19)) return true;
+	if (a === 198 && b === 51 && c === 100) return true;
+	if (a === 203 && b === 0 && c === 113) return true;
+	return a >= 224;
 }
 
-function mappedIpv6ToV4(host: string): string | null {
-	// Match the `ffff` group wherever it sits, not only when the address starts
-	// with it: the fully expanded `0:0:0:0:0:ffff:7f00:1` is the same address
-	// as `::ffff:7f00:1` but a `^::ffff:` anchor never saw it.
-	const dotted = host.match(/(?:^|:)ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
-	if (dotted) return dotted[1];
-	const hex = host.match(/(?:^|:)ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-	if (!hex) return null;
-	const [a, b] = hexWordToBytePair(hex[1]);
-	const [c, d] = hexWordToBytePair(hex[2]);
-	return `${a}.${b}.${c}.${d}`;
+function isBlockedIpv4Literal(ip: string): boolean {
+	return isPrivateIpv4(ip) || isReservedIpv4(ip);
 }
 
-function isPrivateIpv6(ip: string): boolean {
-	const h = ip.toLowerCase();
-	if (h === '::1' || h === '::') return true;
-	if (h.startsWith('fe80:')) return true;
-	if (h.startsWith('fc') || h.startsWith('fd')) return true;
-	return false;
+/** The eight 16-bit groups of an IPv6 address, or null when it is not one. */
+function ipv6Groups(host: string): number[] | null {
+	let rest = host;
+	const tail: number[] = [];
+	const dotted = rest.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+	if (dotted) {
+		const bytes = dotted.slice(2).map(Number);
+		if (bytes.some((n) => n > 255)) return null;
+		tail.push((bytes[0] << 8) | bytes[1], (bytes[2] << 8) | bytes[3]);
+		rest = dotted[1].endsWith('::') ? dotted[1] : dotted[1].slice(0, -1);
+	}
+	const halves = rest.split('::');
+	if (halves.length > 2) return null;
+	const words = (part: string) =>
+		part === ''
+			? []
+			: part.split(':').map((w) => (/^[0-9a-f]{1,4}$/i.test(w) ? parseInt(w, 16) : NaN));
+	const head = words(halves[0]);
+	const back = halves.length === 2 ? words(halves[1]) : [];
+	if ([...head, ...back].some(Number.isNaN)) return null;
+	const given = head.length + back.length + tail.length;
+	if (halves.length === 1) return given === 8 ? [...head, ...tail] : null;
+	if (given > 7) return null;
+	return [...head, ...new Array<number>(8 - given).fill(0), ...back, ...tail];
+}
+
+function ipv4From(high: number, low: number): string {
+	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+}
+
+/**
+ * Loopback, link- and site-local, unique-local and multicast space, plus every
+ * form that carries an IPv4 address inside (mapped, compatible, NAT64, 6to4,
+ * Teredo), judged by that address.
+ */
+function isBlockedIpv6(g: number[]): boolean {
+	const [a, b, c, d, e, f, x, y] = g;
+	if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0) {
+		return f === 0xffff ? isBlockedIpv4Literal(ipv4From(x, y)) : true;
+	}
+	if (a === 0x64 && b === 0xff9b) {
+		return c || d || e || f ? true : isBlockedIpv4Literal(ipv4From(x, y));
+	}
+	if (a === 0x2002) return isBlockedIpv4Literal(ipv4From(b, c));
+	if (a === 0x2001 && b === 0) return isBlockedIpv4Literal(ipv4From(x ^ 0xffff, y ^ 0xffff));
+	if (a === 0x2001 && b === 0xdb8) return true;
+	if (a === 0x100 && b === 0 && c === 0 && d === 0) return true;
+	if ((a & 0xffc0) === 0xfe80 || (a & 0xffc0) === 0xfec0) return true;
+	if ((a & 0xfe00) === 0xfc00) return true;
+	return (a & 0xff00) === 0xff00;
 }
 
 // Hostnames that always resolve to cloud metadata or internal infra.
@@ -145,13 +189,14 @@ export function isBlockedInstanceHost(
 		return true;
 	}
 
-	const mapped = mappedIpv6ToV4(host);
-	if (mapped && isPrivateIpv4(mapped)) return true;
+	// A hostname never holds a colon, so this is an IPv6 address or nothing to fetch.
+	if (host.includes(':')) {
+		const groups = ipv6Groups(host);
+		return groups ? isBlockedIpv6(groups) : true;
+	}
 
 	const expanded = expandShortIpv4(host);
-	if (expanded && isPrivateIpv4(expanded)) return true;
-
-	if (host.includes(':') && isPrivateIpv6(host)) return true;
+	if (expanded && isBlockedIpv4Literal(expanded)) return true;
 
 	if (hostnameEmbedsPrivateIpv4(host)) return true;
 
