@@ -1727,6 +1727,27 @@ describe('threads media fetch retries', () => {
 		).rejects.toThrow(/Invalid parameter/);
 		expect(attempts).toBe(1);
 	});
+
+	it('leaves the retry to the scheduler when the request has no time for another round', async () => {
+		let attempts = 0;
+		const fetchImpl = mockFetch(
+			preflightHandlers({
+				'/threads': async () => {
+					attempts += 1;
+					return new Response(mediaFetchError, { status: 400 });
+				}
+			})
+		);
+		const started = Date.now();
+		await expect(
+			threadsProvider.publish({ text: 'with image', media }, creds, undefined, fetchImpl, {
+				mediaUrlFor: () => 'https://cdn.test/k1',
+				timeLeft: () => 3000
+			})
+		).rejects.toThrow();
+		expect(attempts).toBe(1);
+		expect(Date.now() - started).toBeLessThan(1500);
+	});
 });
 
 describe('threads token refresh', () => {

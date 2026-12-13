@@ -920,6 +920,11 @@ export const threadsProvider: PlatformProvider = {
 									: MEDIA_FETCH_RETRY_DELAYS_MS;
 						const delay = delays[attempts];
 						if (delay === undefined || !isThreadsMediaFetchFailure(message)) throw err;
+						// The failure stays retryable, so a tick or a request without room
+						// for another round leaves it to the scheduler.
+						if (opts?.timeLeft && opts.timeLeft() < delay + CONTAINER_STATUS_POLL_MS + 2000)
+							throw err;
+						if (opts?.callsLeft && opts.callsLeft() <= media.length + 6) throw err;
 						attempts += 1;
 						await sleep(delay);
 					}
