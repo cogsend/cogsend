@@ -44,6 +44,16 @@ describe('providerErrorForStatus', () => {
 		expect(summarizeUpstreamBody('{"error":"bad"}', 'application/json')).toBe('{"error":"bad"}');
 	});
 
+	it('summarizes a huge HTML body of unclosed tags quickly', () => {
+		const body = '<!DOCTYPE html><html>' + '<title '.repeat(150_000);
+		const started = performance.now();
+		expect(summarizeUpstreamBody(body)).toBe('HTML error page');
+		expect(performance.now() - started).toBeLessThan(1_000);
+		expect(
+			summarizeUpstreamBody('<html><head><title>Down</title></head>' + 'x'.repeat(50_000))
+		).toBe('Down');
+	});
+
 	it('parses and clamps Retry-After headers', () => {
 		const now = Date.UTC(2026, 10, 24, 6, 0, 0);
 		expect(parseRetryAfterMs('45', now)).toBe(45_000);

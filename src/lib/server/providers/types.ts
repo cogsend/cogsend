@@ -305,7 +305,9 @@ const MAX_RETRY_AFTER_MS = 60 * 60_000;
  */
 export function summarizeUpstreamBody(body: string, contentType?: string | null): string {
 	const ct = (contentType || '').toLowerCase();
-	const trimmed = body.trimStart();
+	// A <title> sits near the top; the lazy title match is quadratic on a long
+	// body full of unclosed tags, which a hostile instance can send.
+	const trimmed = body.trimStart().slice(0, 16_384);
 	const isHtml =
 		ct.includes('text/html') ||
 		ct.includes('application/xhtml') ||
