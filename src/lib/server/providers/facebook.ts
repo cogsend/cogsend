@@ -114,7 +114,9 @@ function classifyFacebookError(
 	) {
 		return new ProviderError(message, { status, code: 'rate_limited', detail });
 	}
-	if (status >= 500 || code === 1 || code === 2 || err?.is_transient === true) {
+	// 389: Meta's fetcher could not pull a file_url, which passes like the
+	// crawler failures Threads and Instagram see.
+	if (status >= 500 || code === 1 || code === 2 || code === 389 || err?.is_transient === true) {
 		return new ProviderError(message, { status, code: 'upstream', detail });
 	}
 	// Meta flags its passing failures `is_transient`; any other refusal repeats on every retry.
@@ -150,7 +152,13 @@ async function graphRequest<T>(
 	}
 	if (!res.ok || parsed?.error) {
 		const failed = classifyFacebookError(action, res.status, parsed, text);
-		if (createsPost && failed.code === 'upstream') throw unconfirmedPostError('Facebook', failed);
+		// A 4xx carrying a Graph error is a refusal; only a server error or Meta's
+		// "unknown error" leaves open whether the post went out.
+		const outcomeUnknown =
+			res.status >= 500 || parsed?.error?.code === 1 || parsed?.error?.code === 2;
+		if (createsPost && failed.code === 'upstream' && outcomeUnknown) {
+			throw unconfirmedPostError('Facebook', failed);
+		}
 		throw failed;
 	}
 	if (!parsed) {

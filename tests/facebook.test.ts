@@ -349,6 +349,30 @@ describe('Facebook publish failures', () => {
 		}
 	});
 
+	it('retries a publish Meta refused for a passing reason', async () => {
+		const fetchFailed: FetchLike = async () =>
+			jsonResponse({ error: { message: 'Unable to fetch video file from URL.', code: 389 } }, 400);
+		await expect(
+			facebookProvider.publish(
+				{ text: 'clip', media: [{ storageKey: 'v1', mime: 'video/mp4' }] },
+				creds,
+				undefined,
+				fetchFailed,
+				{ mediaUrlFor: async (k) => `https://media.example.com/${k}` }
+			)
+		).rejects.toMatchObject({ code: 'upstream', retryable: true });
+		const transient: FetchLike = async () =>
+			jsonResponse({ error: { message: 'Try again', code: 368, is_transient: true } }, 400);
+		await expect(
+			facebookProvider.publish({ text: 'hi' }, creds, undefined, transient)
+		).rejects.toMatchObject({ code: 'upstream', retryable: true });
+		const unknown: FetchLike = async () =>
+			jsonResponse({ error: { message: 'An unknown error occurred', code: 1 } }, 400);
+		await expect(
+			facebookProvider.publish({ text: 'hi' }, creds, undefined, unknown)
+		).rejects.toMatchObject({ code: 'unconfirmed', retryable: false });
+	});
+
 	it('treats a video publish that times out as possibly posted', async () => {
 		const timedOut: FetchLike = async () => {
 			throw Object.assign(new Error('Provider request timed out'), { status: 504 });
