@@ -989,6 +989,7 @@
 	 */
 	let composeUrlPending = 0;
 	function setComposeUrl(url: string) {
+		if (destroyed) return;
 		composeUrlPending += 1;
 		replaceState(url, page.state)
 			.catch(() => undefined)
@@ -1007,7 +1008,13 @@
 		videoJobs = [];
 	}
 
+	// Requests still running when the page is left finish on the server, but
+	// must not steer the page the person went to: no URL change, no goto.
+	let destroyed = false;
+
 	onDestroy(() => {
+		destroyed = true;
+		editorGeneration++;
 		abortVideoJobs();
 		dropAllPendingUploads();
 	});
@@ -1776,6 +1783,10 @@
 		});
 		clearPostConfirm();
 		const message = `Publishing to ${connectionIds.length} ${connectionIds.length === 1 ? 'account' : 'accounts'}`;
+		if (destroyed) {
+			showToast(message, 'success', { label: 'View in Posts', href: '/posts' });
+			return;
+		}
 		// Text typed while the save ran is not part of what goes out. Keep it
 		// on screen: the sending lock says it waits, and the autosave stores it.
 		if (dirty) {
@@ -1799,6 +1810,10 @@
 	 */
 	function finishPosted(tab: 'scheduled', message: string, tone: 'success' | 'warn') {
 		const href = `/posts?tab=${tab}`;
+		if (destroyed) {
+			showToast(message, tone, { label: 'View', href });
+			return;
+		}
 		// Text typed while the request ran was not part of what went out. Keep
 		// it on screen: the autosave stores it, or the lock says it was refused.
 		if (dirty) {
@@ -2275,6 +2290,13 @@
 			uploadingSegment = null;
 			for (const key of tiles) dropPendingUpload(key);
 			showToast('Could not read that image — try another file', 'error');
+			runQueuedUpload();
+			return;
+		}
+		// Shrinking a large photo takes a while; a post left or cleared meanwhile
+		// must not be created or saved again just to take these images.
+		if (generation !== editorGeneration) {
+			uploadingSegment = null;
 			runQueuedUpload();
 			return;
 		}
