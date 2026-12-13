@@ -18,6 +18,7 @@
  */
 
 import { isBlockedInstanceHost } from '#lib/domain/instance-host.js';
+import { readCapped } from './capped-body';
 import type { FetchLike } from './providers/types';
 
 export interface OpenGraphData {
@@ -308,38 +309,10 @@ export function parseOpenGraphHtml(page: string, baseUrl: string): OpenGraphData
 	};
 }
 
-/**
- * Read a response body up to `maxBytes`, stopping as soon as the limit is
- * crossed. `arrayBuffer()` buffered a hostile or endless response in full
- * before the size check could run, which can OOM the isolate (1102) instead of
- * returning a clean 400.
- */
+/** A capped response body; past the cap a clean 400 rather than an OOM. */
 export async function readCappedBody(res: Response, maxBytes: number): Promise<Uint8Array> {
-	const tooLarge = () => Object.assign(new Error('Preview response too large'), { status: 400 });
-	const declared = Number(res.headers.get('content-length') ?? '');
-	if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge();
-	if (!res.body) return new Uint8Array(await res.arrayBuffer());
-	const reader = res.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			total += value.byteLength;
-			if (total > maxBytes) throw tooLarge();
-			chunks.push(value);
-		}
-	} finally {
-		// Stop a host that keeps pushing bytes after we have given up.
-		await reader.cancel().catch(() => {});
-	}
-	const bytes = new Uint8Array(total);
-	let at = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, at);
-		at += chunk.byteLength;
-	}
+	const bytes = await readCapped(res, maxBytes);
+	if (!bytes) throw Object.assign(new Error('Preview response too large'), { status: 400 });
 	return bytes;
 }
 

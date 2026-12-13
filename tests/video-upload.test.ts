@@ -554,4 +554,30 @@ describe('video uploads', () => {
 		expect(del.status).toBe(200);
 		expect(await media.get(coverKey(String(claim.key)))).toBeNull();
 	});
+
+	it('refuses a cover past 8 MB that arrives without a length', async () => {
+		const draftId = await newDraft();
+		const { claim, body } = await uploadWhole(draftId, buildMp4());
+		const mediaId = (body.media as { id: string }).id;
+		let sent = 0;
+		const endless = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				const chunk = new Uint8Array(1024 * 1024);
+				chunk.set([0xff, 0xd8, 0xff, 0xe0]);
+				sent += chunk.length;
+				controller.enqueue(chunk);
+				if (sent > 64 * 1024 * 1024) controller.close();
+			}
+		});
+		const url = new URL(`http://localhost/x?mediaId=${mediaId}`);
+		const res = (await coverPUT({
+			params: { id: draftId },
+			url,
+			request: new Request(url, { method: 'PUT', body: endless, duplex: 'half' } as RequestInit),
+			locals: locals()
+		} as never)) as Response;
+		expect(res.status).toBe(413);
+		expect(sent).toBeLessThan(16 * 1024 * 1024);
+		expect(await media.get(coverKey(String(claim.key)))).toBeNull();
+	});
 });
