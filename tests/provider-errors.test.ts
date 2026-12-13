@@ -4,6 +4,7 @@ import {
 	parseRetryAfterMs,
 	providerErrorForStatus,
 	ProviderError,
+	PublishPartialError,
 	summarizeUpstreamBody
 } from '#lib/server/providers/types.js';
 import { getProvider } from '#lib/server/providers/index.js';
@@ -167,6 +168,32 @@ describe('publish failure decisions', () => {
 		expect(isAuthFailure(legacy403, err403)).toBe(false);
 		const auth = new ProviderError('no token', { code: 'auth' });
 		expect(isAuthFailure(auth, 'no token')).toBe(true);
+	});
+
+	it('judges a part-posted thread by the error that stopped it', () => {
+		const stoppedBy = (cause: unknown) =>
+			new PublishPartialError(cause instanceof Error ? cause.message : String(cause), {
+				segmentIds: ['1'],
+				cause
+			});
+		const refused = new ProviderError('Mastodon status failed (422): link expired', {
+			status: 422,
+			code: 'forbidden',
+			detail: '{"error":"Validation failed"}'
+		});
+		const partial = stoppedBy(refused);
+		expect(isAuthFailure(partial, partial.message)).toBe(false);
+		expect(isFailureRetryable(partial, partial.message)).toBe(false);
+		expect(partial.detail).toBe('{"error":"Validation failed"}');
+
+		const revoked = stoppedBy(new ProviderError('X post failed: token revoked', { code: 'auth' }));
+		expect(isAuthFailure(revoked, revoked.message)).toBe(true);
+
+		const busy = stoppedBy(new ProviderError('Bluesky busy', { code: 'rate_limited' }));
+		expect(isFailureRetryable(busy, busy.message)).toBe(true);
+
+		const plain = stoppedBy(new Error(err500));
+		expect(isFailureRetryable(plain, plain.message)).toBe(true);
 	});
 
 	it('expires on Threads 400-permission shapes, typed or legacy', () => {

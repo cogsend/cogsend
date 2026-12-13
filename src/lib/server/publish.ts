@@ -902,7 +902,10 @@ export async function publishTarget(
 				.where(eq(connections.id, conn.id));
 		}
 		const partial = err instanceof PublishPartialError ? err : null;
-		const errorDetail = err instanceof ProviderError ? (err.detail ?? null) : null;
+		const errorDetail =
+			err instanceof ProviderError || err instanceof PublishPartialError
+				? (err.detail ?? null)
+				: null;
 		const parked = parkedVideo(err, resumeState.from?.pending ?? null, now.getTime());
 		const finalMessage = parked?.expired
 			? `${message.split(` ${PROCESSING_MARK}`)[0]} took too long to process the video — Retry starts it again`
@@ -933,7 +936,10 @@ export async function publishTarget(
 					err instanceof ProviderError || err instanceof PublishPartialError
 						? err.retryAfterMs
 						: undefined,
-				dropPending: err instanceof ProviderError ? Boolean(err.dropPending) : false,
+				dropPending:
+					err instanceof ProviderError || err instanceof PublishPartialError
+						? Boolean(err.dropPending)
+						: false,
 				segmentHashes: resumeState.hashes
 			}
 		);
@@ -1281,8 +1287,8 @@ export async function refreshDraftStatuses(db: AppDb, draftIds: string[]) {
 
 export function isRetryableError(message: string): boolean {
 	const lower = message.toLowerCase();
-	// The post may already be live (unconfirmedPostError). A thread that failed
-	// part-way is classified by its message alone, so the code is not enough.
+	// The post may already be live (unconfirmedPostError). A thread stopped by
+	// an error without a code reaches here by its message alone.
 	if (lower.includes(UNCONFIRMED_POST_MARK)) return false;
 	// A parked video is waited on, not failed (processingError); the rules in
 	// #lib/domain/video-rules describe the file, which a retry does not change.

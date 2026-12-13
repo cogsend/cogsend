@@ -375,7 +375,7 @@ export function classifyProviderError(err: unknown): {
 	code?: ProviderErrorCode;
 	retryable?: boolean;
 } {
-	if (err instanceof ProviderError) {
+	if (err instanceof ProviderError || (err instanceof PublishPartialError && err.code)) {
 		return { status: err.status, code: err.code, retryable: err.retryable };
 	}
 	const status =
@@ -398,6 +398,13 @@ export class PublishPartialError extends Error {
 	/** A later segment's video is still processing: park, as for a ProviderError. */
 	readonly pending?: ParkedVideo;
 	readonly retryAfterMs?: number;
+	/** The stopping error's classification, so a part-posted thread retries,
+	 *  expires its account and records detail exactly as that error would. */
+	readonly status?: number;
+	readonly code?: ProviderErrorCode;
+	readonly retryable: boolean = false;
+	readonly detail?: string;
+	readonly dropPending?: boolean;
 
 	constructor(
 		message: string,
@@ -419,6 +426,11 @@ export class PublishPartialError extends Error {
 		if (opts.cause instanceof ProviderError) {
 			if (opts.cause.code === 'processing') this.pending = opts.cause.pending;
 			if (opts.cause.retryAfterMs !== undefined) this.retryAfterMs = opts.cause.retryAfterMs;
+			this.status = opts.cause.status;
+			this.code = opts.cause.code;
+			this.retryable = opts.cause.retryable;
+			this.detail = opts.cause.detail;
+			this.dropPending = opts.cause.dropPending;
 		}
 	}
 }
