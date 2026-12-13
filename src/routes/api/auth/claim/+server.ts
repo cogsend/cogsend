@@ -7,6 +7,7 @@ import { setMfaCookie, setSessionCookie } from '#lib/server/cookies.js';
 import { hashPassword, hmacHex } from '#lib/server/crypto.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import { startEnrollChallenge } from '#lib/server/totp.js';
+import { readSmallJson } from '#lib/server/capped-body.js';
 
 /** Both sides are MACed before the comparison, so it runs over equal-length
  *  digests and its timing says nothing about the key's length or prefix. */
@@ -25,8 +26,8 @@ const CLAIM_LABEL = 'claim:setup-key:v1';
  */
 export const POST: RequestHandler = async ({ request, locals, cookies, url }) => {
 	try {
-		const body = await request.json().catch(() => null);
-		if (!body || typeof body !== 'object') return fail('Invalid JSON body', 400);
+		const body = await readSmallJson(request);
+		if (!body) return fail('Invalid JSON body', 400);
 		const setupKey = String(body.setupKey ?? '').trim();
 		const email = normalizeEmail(String(body.email ?? ''));
 		const password = String(body.password ?? '');

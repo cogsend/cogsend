@@ -124,3 +124,45 @@ describe('login gate by client address', () => {
 		expect(owner.status).toBe(200);
 	});
 });
+
+describe('login body', () => {
+	let db: AppDb;
+	let close: () => void;
+
+	beforeAll(async () => {
+		({ db, close } = await createTestDb());
+		await createTestAdmin(db);
+	});
+
+	afterAll(() => close());
+
+	it('refuses a body far larger than an email and a password before parsing it', async () => {
+		let sent = 0;
+		const flood = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode('{"email":"'));
+			},
+			pull(controller) {
+				sent += 64 * 1024;
+				controller.enqueue(new Uint8Array(64 * 1024).fill(0x61));
+				if (sent > 32 * 1024 * 1024) controller.close();
+			}
+		});
+		const res = (await login({
+			request: new Request('http://localhost/api/auth/login', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: flood,
+				duplex: 'half'
+			} as RequestInit),
+			locals: { db, env: TEST_ENV },
+			cookies: { set() {}, get: () => undefined, delete() {} },
+			url: new URL('http://localhost/api/auth/login')
+		} as never)) as Response;
+		expect(res.status).toBe(413);
+		expect(sent).toBeLessThan(1024 * 1024);
+
+		const owner = await attempt(db, TEST_ADMIN.email, TEST_ADMIN.password);
+		expect(owner.status).toBe(200);
+	});
+});
