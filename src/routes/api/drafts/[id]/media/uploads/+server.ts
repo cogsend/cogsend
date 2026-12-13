@@ -70,9 +70,13 @@ export const DELETE: RequestHandler = async ({ params, request, locals }) => {
 		const body = await readJson(request);
 		const claim = body ? readClaim(params.id, body) : null;
 		if (!body || !claim) return fail('Upload details required');
-		if (!(await verifyUploadClaim(locals.env.APP_ENCRYPTION_KEY, claim, String(body.token)))) {
-			return fail('Bad upload token', 403);
-		}
+		const signed = await verifyUploadClaim(
+			locals.env.APP_ENCRYPTION_KEY,
+			claim,
+			String(body.token),
+			{ allowExpired: true }
+		);
+		if (!signed) return fail('Bad upload token', 403);
 		if (!(await ownDraft(locals, params.id, user.id))) return fail('Not found', 404);
 		await locals.media.multipart?.abort(claim.key, claim.uploadId).catch(() => {});
 		return ok({ ok: true });

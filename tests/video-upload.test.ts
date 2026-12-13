@@ -6,7 +6,11 @@ import { newId, type AppDb } from '#lib/server/db/client.js';
 import { draftMedia, drafts, users } from '#lib/server/db/schema.js';
 import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import { coverKey, memoryMediaStore } from '#lib/server/media.js';
-import { UPLOAD_PART_BYTES } from '#lib/server/media-uploads.js';
+import {
+	signUploadClaim,
+	UPLOAD_CLAIM_TTL_MS,
+	UPLOAD_PART_BYTES
+} from '#lib/server/media-uploads.js';
 import type { MediaStore } from '#lib/server/providers/types.js';
 import { POST as mediaPOST } from '../src/routes/api/drafts/[id]/media/+server';
 import {
@@ -423,6 +427,36 @@ describe('video uploads', () => {
 		expect(res.status).toBe(200);
 		const { res: late } = await sendPart(draftId, claim, 1, new Uint8Array(100));
 		expect(late.status).toBe(500);
+	});
+
+	it('stops taking parts a day after the upload started, but still lets it be abandoned', async () => {
+		const draftId = await newDraft();
+		const { body: claim } = await start(draftId, 100);
+		const fields = {
+			draftId,
+			key: String(claim.key),
+			uploadId: String(claim.uploadId),
+			size: 100,
+			segmentIndex: 0
+		};
+		const stale = {
+			...claim,
+			token: await signUploadClaim(
+				TEST_ENV.APP_ENCRYPTION_KEY,
+				fields,
+				Date.now() - UPLOAD_CLAIM_TTL_MS - 1000
+			)
+		};
+		const { res } = await sendPart(draftId, stale, 1, new Uint8Array(100));
+		expect(res.status).toBe(403);
+		const { res: done } = await complete(draftId, stale, [{ partNumber: 1, etag: 'x' }]);
+		expect(done.status).toBe(403);
+		const abandoned = (await uploadDELETE({
+			params: { id: draftId },
+			request: json(stale),
+			locals: locals()
+		} as never)) as Response;
+		expect(abandoned.status).toBe(200);
 	});
 
 	it('still takes a small video through the form route, and refuses one it cannot read', async () => {
