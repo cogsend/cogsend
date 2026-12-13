@@ -44,7 +44,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// parse: `normalizeApiScopes` reads a missing list as all scopes, so a
 		// truncated request meant to mint a read-only key used to return 201 with
 		// a write key.
-		const text = (await request?.text().catch(() => '')) ?? '';
+		// A body that breaks off mid-read is not "no body": it may have been the
+		// one asking for a read-only key.
+		let text = '';
+		try {
+			text = request ? await request.text() : '';
+		} catch {
+			return fail('Could not read the request body', 400);
+		}
 		let body: unknown = {};
 		if (text.trim()) {
 			try {
