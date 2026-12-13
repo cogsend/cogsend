@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	OG_HTML_MAX_BYTES,
 	fetchOgImage,
@@ -143,6 +143,33 @@ describe('opengraph hardening', () => {
 		expect(err?.status).toBe(400);
 		expect(err?.message).toMatch(/too large/i);
 		expect(cancelled).toBe(true);
+	});
+
+	it('times out a page that sends its headers and then stalls', async () => {
+		vi.useFakeTimers();
+		try {
+			const stalled: FetchLike = async (_url, init) => {
+				const signal = (init as RequestInit).signal!;
+				const body = new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('<html><head>'));
+						signal.addEventListener('abort', () =>
+							controller.error(new DOMException('The operation was aborted', 'AbortError'))
+						);
+					}
+				});
+				return new Response(body, { status: 200, headers: { 'Content-Type': 'text/html' } });
+			};
+			const outcome = fetchOpenGraph('https://public.test/slow', stalled).then(
+				() => 'resolved',
+				(e: unknown) => e as { status?: number }
+			);
+			await vi.advanceTimersByTimeAsync(11_000);
+			const settled = await Promise.race([outcome, Promise.resolve('still waiting')]);
+			expect(settled).toMatchObject({ status: 504 });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('blocks redirect chains landing on private hosts', async () => {
