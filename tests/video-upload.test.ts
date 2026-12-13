@@ -61,6 +61,32 @@ describe('probeMp4', () => {
 		expect(await probeMp4Bytes(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]))).toBeNull();
 		expect(await probeMp4Bytes(new TextEncoder().encode('not a video at all, really'))).toBeNull();
 	});
+
+	it('reads a moov stuffed with hundreds of thousands of tracks without falling over', async () => {
+		const tracks = 400_000;
+		const trak = 36;
+		const bytes = new Uint8Array(16 + 8 + tracks * trak);
+		const view = new DataView(bytes.buffer);
+		const text = (at: number, s: string) => {
+			for (let i = 0; i < 4; i++) bytes[at + i] = s.charCodeAt(i);
+		};
+		const put = (at: number, size: number, type: string) => {
+			view.setUint32(at, size);
+			text(at + 4, type);
+		};
+		put(0, 16, 'ftyp');
+		text(8, 'isom');
+		put(16, 8 + tracks * trak, 'moov');
+		for (let t = 0, at = 24; t < tracks; t++, at += trak) {
+			put(at, trak, 'trak');
+			put(at + 8, 28, 'mdia');
+			put(at + 16, 20, 'hdlr');
+			// The handler type follows version, flags and pre_defined.
+			text(at + 32, 'vide');
+		}
+		const facts = await probeMp4Bytes(bytes);
+		expect(facts).toMatchObject({ brand: 'isom', durationMs: 0 });
+	});
 });
 
 describe('videoIssues', () => {
