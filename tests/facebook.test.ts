@@ -332,6 +332,108 @@ describe('facebookProvider.publish', () => {
 	});
 });
 
+describe('Facebook publish failures', () => {
+	const creds: ConnectionCredentials = { fbPageAccessToken: 'page-tok', fbPageId: 'page-1' };
+	const dropped: FetchLike = async () => {
+		throw new Error('Network connection lost.');
+	};
+
+	it('treats a publish with no answer, a server error, or an unreadable success as possibly posted', async () => {
+		const serverError: FetchLike = async () =>
+			new Response('<!DOCTYPE html><html><title>Bad gateway</title></html>', { status: 502 });
+		const garbled: FetchLike = async () => new Response('{"id":', { status: 200 });
+		for (const fetchImpl of [dropped, serverError, garbled]) {
+			await expect(
+				facebookProvider.publish({ text: 'hi' }, creds, undefined, fetchImpl)
+			).rejects.toMatchObject({ code: 'unconfirmed', retryable: false });
+		}
+	});
+
+	it('treats a video publish that times out as possibly posted', async () => {
+		const timedOut: FetchLike = async () => {
+			throw Object.assign(new Error('Provider request timed out'), { status: 504 });
+		};
+		await expect(
+			facebookProvider.publish(
+				{ text: 'clip', media: [{ storageKey: 'v1', mime: 'video/mp4' }] },
+				creds,
+				undefined,
+				timedOut,
+				{ mediaUrlFor: async (k) => `https://media.example.com/${k}` }
+			)
+		).rejects.toMatchObject({ code: 'unconfirmed' });
+	});
+
+	it('retries an album photo that never reached the Page', async () => {
+		const err = await facebookProvider
+			.publish(
+				{
+					text: 'Gallery',
+					media: [
+						{ mime: 'image/jpeg', bytes: new Uint8Array([1]) },
+						{ mime: 'image/png', bytes: new Uint8Array([2]) }
+					]
+				},
+				creds,
+				undefined,
+				dropped
+			)
+			.catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(Error);
+		expect((err as ProviderError).code).toBeUndefined();
+		expect((err as Error).message).toBe('Network connection lost.');
+	});
+
+	it('sends the image bytes it already holds', async () => {
+		let source: Blob | null = null;
+		const fetchImpl: FetchLike = async (_input, init) => {
+			source = (init?.body as FormData).get('source') as Blob;
+			return jsonResponse({ id: 'photo-1', post_id: 'page-1_1' });
+		};
+		await facebookProvider.publish(
+			{
+				text: 'One',
+				media: [{ storageKey: 'img1', mime: 'image/jpeg', bytes: new Uint8Array([7, 8]) }]
+			},
+			creds,
+			undefined,
+			fetchImpl
+		);
+		expect(source).not.toBeNull();
+		expect(new Uint8Array(await source!.arrayBuffer())).toEqual(new Uint8Array([7, 8]));
+	});
+
+	it('does not retry a refusal that will repeat, and does retry one Meta calls transient', async () => {
+		const invalid: FetchLike = async () =>
+			jsonResponse({ error: { message: 'Invalid parameter', code: 100 } }, 400);
+		await expect(
+			facebookProvider.publish({ text: 'hi' }, creds, undefined, invalid)
+		).rejects.toMatchObject({ code: 'forbidden', retryable: false });
+
+		const transient: FetchLike = async () =>
+			jsonResponse({ error: { message: 'Try again', code: 368, is_transient: true } }, 400);
+		await expect(
+			facebookVerifyPage({ pageId: 'page-1', pageAccessToken: 'tok', fetchImpl: transient })
+		).rejects.toMatchObject({ code: 'upstream', retryable: true });
+	});
+
+	it('keeps an HTML error page out of the message', async () => {
+		const html: FetchLike = async () =>
+			new Response(
+				`<!DOCTYPE html><html><head><title>Service down</title></head>${'x'.repeat(5000)}`,
+				{
+					status: 503
+				}
+			);
+		const err = (await facebookVerifyPage({
+			pageId: 'page-1',
+			pageAccessToken: 'tok',
+			fetchImpl: html
+		}).catch((e: unknown) => e)) as ProviderError;
+		expect(err.message).toBe('Facebook verify page failed (503): Service down');
+	});
+});
+
 describe('Facebook connect, page picker, and verify routes', () => {
 	let db: Awaited<ReturnType<typeof createTestDb>>['db'];
 	let user: {
