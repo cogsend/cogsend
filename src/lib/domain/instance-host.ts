@@ -107,13 +107,14 @@ function ipv4From(high: number, low: number): string {
 
 /**
  * Loopback, link- and site-local, unique-local and multicast space, plus every
- * form that carries an IPv4 address inside (mapped, compatible, NAT64, 6to4,
- * Teredo), judged by that address.
+ * form that carries an IPv4 address inside (mapped, translated, compatible,
+ * NAT64, 6to4, Teredo), judged by that address.
  */
 function isBlockedIpv6(g: number[]): boolean {
 	const [a, b, c, d, e, f, x, y] = g;
-	if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0) {
-		return f === 0xffff ? isBlockedIpv4Literal(ipv4From(x, y)) : true;
+	if (a === 0 && b === 0 && c === 0 && d === 0) {
+		const carriesIpv4 = (e === 0 && f === 0xffff) || (e === 0xffff && f === 0);
+		return carriesIpv4 ? isBlockedIpv4Literal(ipv4From(x, y)) : true;
 	}
 	if (a === 0x64 && b === 0xff9b) {
 		return c || d || e || f ? true : isBlockedIpv4Literal(ipv4From(x, y));

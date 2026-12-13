@@ -52,6 +52,13 @@ describe('isBlockedInstanceHost', () => {
 		// A public v4-mapped address stays allowed.
 		expect(isBlockedInstanceHost('0:0:0:0:0:ffff:808:808')).toBe(false);
 	});
+	it('judges an IPv4-translated address by the IPv4 address it carries', () => {
+		expect(isBlockedInstanceHost('[::ffff:0:7f00:1]')).toBe(true);
+		expect(isBlockedInstanceHost('[::ffff:0:a9fe:a9fe]')).toBe(true);
+		expect(isBlockedInstanceHost('[::ffff:0:127.0.0.1]')).toBe(true);
+		expect(isBlockedInstanceHost('[::1:0:0:1]')).toBe(true);
+		expect(isBlockedInstanceHost('[::ffff:0:808:808]')).toBe(false);
+	});
 	it('blocks octal and hex IPv4 loopback spellings', () => {
 		expect(isBlockedInstanceHost('0177.0.0.1')).toBe(true);
 		expect(isBlockedInstanceHost('0x7f.0.0.1')).toBe(true);
