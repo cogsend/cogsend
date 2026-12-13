@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { probeMp4Bytes } from '#lib/domain/mp4-probe.js';
 import { formatDuration, videoIssues } from '#lib/domain/video-rules.js';
 import { newId, type AppDb } from '#lib/server/db/client.js';
-import { draftMedia, drafts, users } from '#lib/server/db/schema.js';
+import { connections, draftMedia, drafts, publishTargets, users } from '#lib/server/db/schema.js';
 import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import { coverKey, memoryMediaStore } from '#lib/server/media.js';
 import {
@@ -427,6 +427,34 @@ describe('video uploads', () => {
 		expect(res.status).toBe(200);
 		const { res: late } = await sendPart(draftId, claim, 1, new Uint8Array(100));
 		expect(late.status).toBe(500);
+	});
+
+	it('stops taking parts once the draft has published', async () => {
+		const draftId = await newDraft();
+		const { body: claim } = await start(draftId, 100);
+		const connectionId = newId();
+		const now = new Date();
+		await db.insert(connections).values({
+			id: connectionId,
+			userId,
+			platform: 'bluesky',
+			handle: `${connectionId}.bsky.social`,
+			credentialsEncrypted: 'x',
+			status: 'active',
+			createdAt: now,
+			updatedAt: now
+		});
+		await db.insert(publishTargets).values({
+			id: newId(),
+			draftId,
+			connectionId,
+			status: 'published',
+			attemptCount: 1,
+			createdAt: now,
+			updatedAt: now
+		});
+		const { res } = await sendPart(draftId, claim, 1, new Uint8Array(100));
+		expect(res.status).toBe(409);
 	});
 
 	it('stops taking parts a day after the upload started, but still lets it be abandoned', async () => {

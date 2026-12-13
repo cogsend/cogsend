@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { ownDraft } from '#lib/server/draft-media.js';
+import { ownDraft, rejectIfNotEditable } from '#lib/server/draft-media.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import { expectedPartLength, readClaim, verifyUploadClaim } from '#lib/server/media-uploads.js';
 import { requireScope, requireUser } from '#lib/server/require.js';
@@ -27,6 +27,9 @@ export const PUT: RequestHandler = async ({ params, request, url, locals }) => {
 		if (declared !== expected) return fail(`Part ${n} must be ${expected} bytes`, 400);
 		if (!request.body) return fail('Part body required');
 		if (!(await ownDraft(locals, params.id, user.id))) return fail('Not found', 404);
+		// `complete` refuses too, but only after every part has been stored.
+		const busy = await rejectIfNotEditable(locals.db, params.id);
+		if (busy) return busy;
 		if (!locals.media.multipart) return fail('This storage cannot take uploads in parts', 501);
 		const part = await locals.media.multipart.uploadPart(
 			claim.key,
