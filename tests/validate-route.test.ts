@@ -38,9 +38,9 @@ describe('POST /api/validate limits', () => {
 		expect(res.status).toBe(413);
 	});
 
-	// Each of these took from seconds to minutes when a parser rescanned the
-	// whole text per character or per entity; linear parsers answer in well
-	// under a second, so the bound only catches a return to quadratic time.
+	// A parser that rescans the text per character or per entity spends seconds
+	// to minutes on each of these; a linear one answers in well under a second,
+	// so the bound catches quadratic time, not a slow machine.
 	it.each([
 		['a link ending in brackets', 'https://a' + ')'.repeat(199_990)],
 		['a link ending in dots and brackets', 'https://a' + '.)'.repeat(99_995)],
