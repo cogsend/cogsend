@@ -8,6 +8,7 @@ import { rateLimitKey } from '#lib/server/rate-limit.js';
 import { getAdminUser, revokeOtherSessions } from '#lib/server/auth.js';
 import { requireSession } from '#lib/server/require.js';
 import { forgetToken } from '#lib/server/updater/saved-token.js';
+import { clearMfaChallenges } from '#lib/server/totp.js';
 import { emailProblem, normalizeEmail, passwordProblem } from '#lib/domain/credentials.js';
 
 /**
@@ -87,6 +88,7 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 		// Workers Free CPU budget.
 		if (wantPassword) {
 			await revokeOtherSessions(locals.db, row.id, undefined);
+			await clearMfaChallenges(locals.db, row.id);
 			await forgetToken(locals.db);
 		}
 		return ok({ email: wantEmail ? email : user.email, reauth: wantPassword });

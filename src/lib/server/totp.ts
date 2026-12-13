@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { generateBackupCodes, normalizeBackupCode } from '#lib/domain/backup-codes.js';
 import { formatSecretGroups } from '#lib/domain/base32.js';
 import { randomHex } from '#lib/domain/bytes.js';
@@ -80,6 +80,24 @@ export async function readChallenge(db: AppDb, env: AppEnv, raw: string | undefi
 		return null;
 	}
 	return row;
+}
+
+/**
+ * End every sign-in, setup and rotation flow in progress, never the auth-gate
+ * counters that share the table. A flow outlives the session that started it,
+ * so logout and a password change must end it too: a rotation started on a
+ * stolen session could otherwise still be confirmed after the owner took the
+ * account back, and sign its holder in again.
+ */
+export async function clearMfaChallenges(db: AppDb, userId: string) {
+	await db
+		.delete(mfaChallenges)
+		.where(
+			and(
+				eq(mfaChallenges.userId, userId),
+				inArray(mfaChallenges.kind, ['login', 'enroll', 'rotate'])
+			)
+		);
 }
 
 export async function startLoginChallenge(
