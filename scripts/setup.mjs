@@ -324,9 +324,10 @@ function writeDevVars(updates) {
 		return `${match[1]}=${value}`;
 	});
 	for (const [key, value] of pending) lines.push(`${key}=${value}`);
-	writeFileSync(DEV_VARS, lines.join('\n'));
 	// It holds the one key that decrypts every stored credential, and it sits in
-	// a checkout: keep it to the operator's account only.
+	// a checkout: keep it to the operator's account only. The mode covers a new
+	// file from its first byte; the chmod, one that was already there.
+	writeFileSync(DEV_VARS, lines.join('\n'), { mode: 0o600 });
 	try {
 		chmodSync(DEV_VARS, 0o600);
 	} catch {
