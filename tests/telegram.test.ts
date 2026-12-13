@@ -283,6 +283,25 @@ describe('telegram send failures', () => {
 			telegramVerifyBotAndChat({ botToken: VALID_TOKEN, chatId: '@mychannel', fetchImpl: dropped })
 		).rejects.toThrow('Network connection lost.');
 	});
+
+	it('refuses a GIF inside an album', () => {
+		const issues = telegramProvider.validate({
+			text: 'Album',
+			media: [
+				{ mime: 'image/gif', bytes: new Uint8Array([1]) },
+				{ mime: 'image/png', bytes: new Uint8Array([2]) }
+			]
+		});
+		expect(issues.map((i) => i.message)).toContain(
+			'Telegram cannot put a GIF in an album: post the GIF on its own'
+		);
+		expect(
+			telegramProvider.validate({
+				text: 'Gif',
+				media: [{ mime: 'image/gif', bytes: new Uint8Array([1]) }]
+			})
+		).toEqual([]);
+	});
 });
 
 describe('telegram connect and verify routes', () => {

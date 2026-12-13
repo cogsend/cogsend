@@ -319,6 +319,14 @@ export const telegramProvider: PlatformProvider = {
 				code: 'media_mix'
 			});
 		}
+		// sendMediaGroup takes photos, videos and documents, not animations.
+		if (images.length > 1 && images.some((m) => (m.mime || '').toLowerCase() === 'image/gif')) {
+			issues.push({
+				field: 'media',
+				message: 'Telegram cannot put a GIF in an album: post the GIF on its own',
+				code: 'media_mix'
+			});
+		}
 		if (images.length > TELEGRAM_MAX_IMAGES) {
 			issues.push({
 				field: 'media',
