@@ -872,7 +872,9 @@
 	const youtubeTitleError = $derived(
 		youtubeTitleLength > YOUTUBE_MAX_TITLE_CHARS
 			? `YouTube title max ${YOUTUBE_MAX_TITLE_CHARS} characters`
-			: null
+			: /[<>]/.test(youtubeTitle)
+				? 'YouTube does not allow < or > in a title'
+				: null
 	);
 	const showPostOptions = $derived(showMastoOptions || showThreadsOptions || showYoutubeOptions);
 	const postOptionsError = $derived(

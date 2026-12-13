@@ -85,21 +85,39 @@ export function youtubeVideoUrl(videoId: string): string {
 	return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
 }
 
+const YOUTUBE_ANGLE_BRACKETS = 'YouTube does not allow < or > in a title or description';
+
 export function normalizeYoutubePrivacy(value: unknown): YoutubePrivacy {
 	if (value === 'unlisted' || value === 'private') return value;
 	return 'public';
 }
 
+/**
+ * The longest whole-character prefix within `max` UTF-16 units: a plain slice
+ * can split an emoji into a lone surrogate, which YouTube refuses.
+ */
+function cutTitle(title: string, max: number): string {
+	if (title.length <= max) return title;
+	let out = '';
+	for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
+		title
+	)) {
+		if (out.length + segment.length > max) break;
+		out += segment;
+	}
+	return out.trimEnd();
+}
+
 export function deriveYoutubeTitle(text: string, explicitTitle?: string | null): string {
 	const cleanExplicit = (explicitTitle ?? '').replace(/\s+/g, ' ').trim();
-	if (cleanExplicit) return cleanExplicit.slice(0, YOUTUBE_MAX_TITLE_CHARS);
+	if (cleanExplicit) return cutTitle(cleanExplicit, YOUTUBE_MAX_TITLE_CHARS);
 	const firstLine =
 		text
 			.split(/\r?\n/)
 			.map((l) => l.trim())
 			.find(Boolean) ?? '';
 	const collapsed = firstLine.replace(/\s+/g, ' ').trim();
-	if (collapsed) return collapsed.slice(0, YOUTUBE_MAX_TITLE_CHARS);
+	if (collapsed) return cutTitle(collapsed, YOUTUBE_MAX_TITLE_CHARS);
 	return 'Untitled video';
 }
 
@@ -340,6 +358,13 @@ export const youtubeProvider: PlatformProvider = {
 				field: 'options',
 				message: `YouTube title max ${YOUTUBE_MAX_TITLE_CHARS} characters`
 			});
+		}
+		// YouTube refuses both characters in a title or description; without a
+		// title of its own, the title is the description's first line.
+		if (/[<>]/.test(text)) {
+			issues.push({ field: 'text', message: YOUTUBE_ANGLE_BRACKETS });
+		} else if (title && /[<>]/.test(title)) {
+			issues.push({ field: 'options', message: YOUTUBE_ANGLE_BRACKETS });
 		}
 
 		for (const msg of youtubeMediaProblems(media)) {

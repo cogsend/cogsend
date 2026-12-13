@@ -345,6 +345,31 @@ describe('YouTube upload failures', () => {
 	});
 });
 
+describe('YouTube text rules', () => {
+	const video = [{ storageKey: 'v1', mime: 'video/mp4', size: 5000 }];
+
+	it('refuses < and > in a description or title', () => {
+		expect(youtubeProvider.validate({ text: 'I <3 this', media: video })).toEqual([
+			{ field: 'text', message: 'YouTube does not allow < or > in a title or description' }
+		]);
+		expect(
+			youtubeProvider.validate({
+				text: 'Fine',
+				media: video,
+				options: { youtubeTitle: 'a -> b' }
+			})
+		).toEqual([
+			{ field: 'options', message: 'YouTube does not allow < or > in a title or description' }
+		]);
+	});
+
+	it('cuts a long title without splitting an emoji', () => {
+		const title = deriveYoutubeTitle(`${'a'.repeat(99)}😀 tail`);
+		expect(title).toBe('a'.repeat(99));
+		expect(deriveYoutubeTitle('', `${'b'.repeat(98)}😀😀`)).toBe(`${'b'.repeat(98)}😀`);
+	});
+});
+
 describe('YouTube connect and verify routes', () => {
 	let db: Awaited<ReturnType<typeof createTestDb>>['db'];
 	let user: {
