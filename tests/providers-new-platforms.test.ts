@@ -20,6 +20,7 @@ import {
 	validateLinkedinText,
 	validateThreadsText
 } from '#lib/domain/validation/text.js';
+import { isAuthFailure, isFailureRetryable } from '#lib/server/publish.js';
 import { captureConsole, loggedLines } from './console-spy';
 
 function mockFetch(
@@ -242,6 +243,61 @@ describe('linkedinProvider.publish', () => {
 		);
 		expect(result.remotePostId).toBe('urn:li:share:vid');
 		expect(puts).toHaveLength(2);
+	});
+
+	it('retries a refused upload URL without expiring the account', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/images?action=initializeUpload': async () =>
+				Response.json({
+					value: { uploadUrl: 'https://upload.test/img', image: 'urn:li:image:IMG1' }
+				}),
+			'upload.test/img': () => new Response('Signature expired', { status: 401 }),
+			'/rest/posts': async () => Response.json({ id: 'x' }, { status: 201 })
+		});
+		const err = await linkedinProvider
+			.publish(
+				{ text: 'a', media: [{ bytes: new Uint8Array([1]), mime: 'image/png', size: 1 }] },
+				{ accessToken: 'tok', personUrn: 'urn:li:person:abc' },
+				undefined,
+				fetchImpl
+			)
+			.catch((e: Error) => e);
+		expect(err).toBeInstanceOf(Error);
+		const message = (err as Error).message;
+		expect(message).toBe('LinkedIn image upload failed (401): Signature expired');
+		expect(isAuthFailure(err, message)).toBe(false);
+		expect(isFailureRetryable(err, message)).toBe(true);
+	});
+
+	it('starts a video upload again when a part URL is refused', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/videos?action=initializeUpload': async () =>
+				Response.json({
+					value: {
+						uploadInstructions: [
+							{ uploadUrl: 'https://upload.test/vid-p1', firstByte: 0, lastByte: 9 }
+						],
+						uploadToken: 'tok-vid',
+						video: 'urn:li:video:VID1'
+					}
+				}),
+			'upload.test/vid-p': () => new Response('', { status: 403 })
+		});
+		const store = createTestMedia();
+		await store.put('v.mp4', new Uint8Array(10), 'video/mp4');
+		const err = await linkedinProvider
+			.publish(
+				{ text: 'watch', media: [{ storageKey: 'v.mp4', mime: 'video/mp4', size: 10 }] },
+				{ accessToken: 'tok', personUrn: 'urn:li:person:abc' },
+				undefined,
+				fetchImpl,
+				{ mediaReader: store as never }
+			)
+			.catch((e: Error) => e);
+		const message = (err as Error).message;
+		expect(isAuthFailure(err, message)).toBe(false);
+		expect(isFailureRetryable(err, message)).toBe(true);
+		expect((err as { dropPending?: boolean }).dropPending).toBe(true);
 	});
 
 	it('rejects mixed video+images and non-mp4', async () => {
