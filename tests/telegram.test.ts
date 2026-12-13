@@ -373,3 +373,42 @@ describe('telegram connect and verify routes', () => {
 		}
 	});
 });
+
+describe('telegram video', () => {
+	const creds = { telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' };
+
+	it('streams a stored video into sendVideo with its caption', async () => {
+		const store = createTestMedia();
+		const bytes = new Uint8Array(3 * 1024 * 1024);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+		await store.put('v.mp4', bytes, 'video/mp4');
+		const seen: { length: string | null; form: FormData }[] = [];
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(input, init);
+			expect(req.url).toContain('/sendVideo');
+			seen.push({ length: req.headers.get('content-length'), form: await req.formData() });
+			return jsonResponse({ ok: true, result: { message_id: 77 } });
+		}) as unknown as typeof fetch;
+
+		const result = await telegramProvider.publish(
+			{
+				text: 'launch day\nwatch this',
+				media: [{ storageKey: 'v.mp4', mime: 'video/mp4', size: bytes.length }]
+			},
+			creds,
+			undefined,
+			fetchImpl,
+			{ mediaReader: store as never }
+		);
+
+		expect(result.remotePostId).toBe('77');
+		const { form, length } = seen[0];
+		expect(form.get('chat_id')).toBe('-100555');
+		expect(form.get('supports_streaming')).toBe('true');
+		expect(form.get('caption')).toBe('launch day\nwatch this');
+		const video = form.get('video') as File;
+		expect(video.name).toBe('video.mp4');
+		expect(Buffer.from(await video.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+		expect(Number(length)).toBeGreaterThan(bytes.length);
+	});
+});

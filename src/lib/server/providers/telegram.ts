@@ -4,6 +4,7 @@ import {
 	TELEGRAM_MAX_CHARS,
 	validateTelegramText
 } from '#lib/domain/validation/text.js';
+import { randomHex } from '#lib/domain/bytes.js';
 import { singlePost } from './flatten';
 import { providerFetch } from './timed-fetch';
 import type {
@@ -17,7 +18,13 @@ import type {
 	ValidationIssue
 } from './types';
 import { mediaByteLength, ProviderError, unconfirmedPostError } from './types';
-import { requireMediaReader, storedVideoSize, videoValidation } from './video';
+import {
+	fixedLengthBody,
+	requireMediaReader,
+	storedVideoSize,
+	videoValidation,
+	wrapStream
+} from './video';
 
 export { TELEGRAM_MAX_CHARS, TELEGRAM_MAX_CAPTION_CHARS } from '#lib/domain/validation/text.js';
 export { TELEGRAM_MAX_IMAGE_BYTES, TELEGRAM_MAX_IMAGES } from '#lib/domain/media-limits.js';
@@ -252,25 +259,36 @@ function toBlob(bytes: Uint8Array, mime: string): Blob {
 	);
 }
 
-async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-	const reader = stream.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		if (value) {
-			chunks.push(value);
-			total += value.byteLength;
-		}
+/**
+ * A sendVideo form with the stored video streamed into it, so up to 50 MB goes
+ * out without sitting in the isolate (FormData would hold it two or three times).
+ */
+async function streamedVideoForm(
+	reader: ReturnType<typeof requireMediaReader>,
+	video: MediaAttachment,
+	fields: Record<string, string>
+): Promise<RequestInit> {
+	const stored = await reader.open(video.storageKey!);
+	if (!stored) throw new ProviderError('Stored video missing', { status: 404 });
+	const boundary = `cogsend-${randomHex(12)}`;
+	const enc = new TextEncoder();
+	let head = '';
+	for (const [name, value] of Object.entries(fields)) {
+		head += `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
 	}
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return out;
+	head += `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="video.mp4"\r\nContent-Type: ${video.mime || 'video/mp4'}\r\n\r\n`;
+	const before = enc.encode(head);
+	const after = enc.encode(`\r\n--${boundary}--\r\n`);
+	const length = before.length + stored.size + after.length;
+	return {
+		method: 'POST',
+		headers: {
+			'Content-Type': `multipart/form-data; boundary=${boundary}`,
+			'Content-Length': String(length)
+		},
+		body: fixedLengthBody(wrapStream(before, stored.body, after), length),
+		duplex: 'half'
+	} as RequestInit;
 }
 
 interface TelegramMessage {
@@ -393,29 +411,26 @@ export const telegramProvider: PlatformProvider = {
 		const videos = media.filter((m) => (m.mime || '').toLowerCase().startsWith('video/'));
 		if (videos.length === 1) {
 			const video = videos[0];
-			let videoBytes = video.bytes;
-			if (!videoBytes) {
+			const fields: Record<string, string> = {
+				chat_id: chatId,
+				supports_streaming: 'true',
+				...(text ? { caption: text } : {})
+			};
+			let init: RequestInit;
+			if (video.bytes) {
+				const form = new FormData();
+				for (const [name, value] of Object.entries(fields)) form.set(name, value);
+				form.set('video', toBlob(video.bytes, video.mime || 'video/mp4'), 'video.mp4');
+				init = { method: 'POST', body: form };
+			} else {
 				const reader = requireMediaReader(opts?.mediaReader);
 				const size = await storedVideoSize(reader, video.storageKey!);
 				if (size > 50_000_000) {
 					throw new ProviderError('Telegram Bot API takes videos up to 50 MB', { status: 400 });
 				}
-				const opened = await reader.open(video.storageKey!);
-				if (!opened) throw new ProviderError('Stored video missing', { status: 404 });
-				videoBytes = await readStreamBytes(opened.body);
+				init = await streamedVideoForm(reader, video, fields);
 			}
-			const form = new FormData();
-			form.set('chat_id', chatId);
-			form.set('supports_streaming', 'true');
-			if (text) form.set('caption', text);
-			form.set('video', toBlob(videoBytes, video.mime || 'video/mp4'), 'video.mp4');
-			const msg = await callTelegram<TelegramMessage>(
-				botToken,
-				'sendVideo',
-				{ method: 'POST', body: form },
-				fetchImpl,
-				true
-			);
+			const msg = await callTelegram<TelegramMessage>(botToken, 'sendVideo', init, fetchImpl, true);
 			return {
 				remotePostId: String(msg.message_id),
 				remoteUrl: telegramPostUrl(username, msg.message_id)
