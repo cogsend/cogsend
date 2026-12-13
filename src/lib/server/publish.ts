@@ -182,7 +182,14 @@ export async function buildNormalizedPost(
 		spoilerText: typeof options.spoilerText === 'string' ? options.spoilerText : undefined,
 		langs: Array.isArray(options.langs) ? (options.langs as string[]) : undefined,
 		poll: parsePollConfig(options.poll) ?? undefined,
-		topicTag: parseThreadsTopic(options.topicTag) ?? undefined
+		topicTag: parseThreadsTopic(options.topicTag) ?? undefined,
+		youtubeTitle: typeof options.youtubeTitle === 'string' ? options.youtubeTitle : undefined,
+		youtubePrivacy:
+			options.youtubePrivacy === 'public' ||
+			options.youtubePrivacy === 'unlisted' ||
+			options.youtubePrivacy === 'private'
+				? options.youtubePrivacy
+				: undefined
 	};
 
 	const segmentsOpt = options.threadSegments as string[] | undefined;

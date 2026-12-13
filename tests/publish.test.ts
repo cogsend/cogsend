@@ -1117,6 +1117,73 @@ describe('buildNormalizedPost per-segment media', () => {
 	});
 });
 
+describe('buildNormalizedPost YouTube options', () => {
+	let db: AppDb;
+	let close: () => void;
+	let userId: string;
+
+	beforeAll(async () => {
+		({ db, close } = await createTestDb());
+		userId = newId();
+		const now = new Date();
+		await db.insert(users).values({
+			id: userId,
+			email: 'test-youtube-norm@localhost',
+			passwordHash: 'x',
+			timezone: 'UTC',
+			createdAt: now,
+			updatedAt: now
+		});
+	});
+
+	afterAll(() => close());
+
+	async function draftWithYoutubeOptions(optionsJson: string) {
+		const now = new Date();
+		const draftId = newId();
+		await db.insert(drafts).values({
+			id: draftId,
+			userId,
+			baseBody: 'First line\nMore description',
+			status: 'draft',
+			createdAt: now,
+			updatedAt: now
+		});
+		await db.insert(draftVariants).values({
+			id: newId(),
+			draftId,
+			platform: 'youtube',
+			body: null,
+			optionsJson,
+			createdAt: now,
+			updatedAt: now
+		});
+		return draftId;
+	}
+
+	it('carries the privacy and title the composer saved', async () => {
+		const draftId = await draftWithYoutubeOptions(
+			'{"youtubePrivacy":"private","youtubeTitle":"Secret title"}'
+		);
+		const post = await buildNormalizedPost(db, draftId, 'youtube');
+		expect(post.options?.youtubePrivacy).toBe('private');
+		expect(post.options?.youtubeTitle).toBe('Secret title');
+	});
+
+	it('carries unlisted', async () => {
+		const draftId = await draftWithYoutubeOptions('{"youtubePrivacy":"unlisted"}');
+		const post = await buildNormalizedPost(db, draftId, 'youtube');
+		expect(post.options?.youtubePrivacy).toBe('unlisted');
+	});
+
+	it('drops values YouTube would not accept', async () => {
+		const draftId = await draftWithYoutubeOptions('{"youtubePrivacy":"secret","youtubeTitle":7}');
+		const post = await buildNormalizedPost(db, draftId, 'youtube');
+		expect(post.options?.youtubePrivacy).toBeUndefined();
+		expect(post.options?.youtubeTitle).toBeUndefined();
+	});
+});
+
 describe('retry backoff', () => {
 	it('backs off past-due scheduled failures instead of immediate retry', async () => {
 		const { db, close } = await createTestDb();
