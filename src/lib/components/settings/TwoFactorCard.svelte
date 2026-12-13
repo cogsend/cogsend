@@ -22,7 +22,11 @@
 	// the rotation is never confirmed. An authenticator code is six digits.
 	let rotateUsedBackup = $state(false);
 
-	/** Drops the half-done rotation. The server keeps the old authenticator until a confirm. */
+	/**
+	 * Drops the rotation from the page: the server keeps the old authenticator
+	 * until a confirm. After one, the new secret and backup codes go too, so
+	 * they do not linger in a tab left open.
+	 */
 	function cancelRotate() {
 		rotateOpen = false;
 		rotateQr = '';
@@ -77,11 +81,7 @@
 			});
 			const payload = await res.json();
 			if (!res.ok) throw new Error(payload.error || 'Invalid code');
-			rotateOpen = false;
-			rotateQr = '';
-			rotateCode = '';
-			rotateConfirm = '';
-			rotateSaved = false;
+			cancelRotate();
 			notice.ok('Authenticator updated');
 			await load();
 		} catch (e) {
