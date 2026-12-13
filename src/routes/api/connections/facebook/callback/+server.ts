@@ -19,8 +19,10 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	const code = url.searchParams.get('code');
 	const state = url.searchParams.get('state');
 	const error = url.searchParams.get('error');
+	// Unsigned: this arrives before the state check, so anyone can send it, and
+	// /accounts must show only its own copy for it.
 	if (error) {
-		redirect(302, await accountsErrorUrl(appUrl, secret, error), toAppOrigin(appUrl));
+		redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(error)}`, toAppOrigin(appUrl));
 	}
 	if (!code || !state) {
 		redirect(302, `${appUrl}/accounts?error=missing_code`, toAppOrigin(appUrl));

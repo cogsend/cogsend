@@ -2,15 +2,16 @@ import { OAUTH_PENDING_TTL_MINUTES } from './oauth-pending';
 import { isThreadsAuthFailure, isThreadsMediaFetchFailure } from './threads-error';
 
 /**
- * The codes the OAuth callbacks redirect with. They are ours, not the
- * provider's, so echoing the raw value tells the reader nothing: an expired
- * connect attempt surfaced as the literal string "oauth_expired" above a
- * connection that had since succeeded.
+ * The codes the OAuth callbacks redirect with. Echoing the raw value tells the
+ * reader nothing: an expired connect attempt surfaced as the literal string
+ * "oauth_expired" above a connection that had since succeeded. `access_denied`
+ * is the provider's, sent when the person cancels on its consent page.
  */
 const OAUTH_CALLBACK_ERRORS: Record<string, string> = {
 	oauth_expired: `That connect attempt expired — a connect link is good for ${OAUTH_PENDING_TTL_MINUTES} minutes. Press Connect account and try again.`,
 	missing_code: 'The provider did not send an authorization code back. Start the connection again.',
-	oauth_failed: 'Could not finish connecting — try again.'
+	oauth_failed: 'Could not finish connecting — try again.',
+	access_denied: 'The connection was cancelled on the provider’s page, so nothing was connected.'
 };
 
 /**
