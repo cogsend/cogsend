@@ -1109,7 +1109,14 @@ async function main() {
 		checks.push(accountVerdict(probed.account, storedAccount));
 		deployedVersion = probed.version;
 		const token = devVars?.get('API_TOKEN');
-		if (token) {
+		// The token can do anything the API can, so it never travels in clear text.
+		if (token && !appUrl.startsWith('https://')) {
+			checks.push({
+				id: 'scheduler',
+				status: 'skip',
+				label: 'Scheduler check skipped (the app URL is not https)'
+			});
+		} else if (token) {
 			try {
 				const res = await fetch(`${appUrl.replace(/\/$/, '')}/api/scheduler/health`, {
 					headers: { Authorization: `Bearer ${token}` },
