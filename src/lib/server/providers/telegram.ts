@@ -16,7 +16,7 @@ import type {
 	PublishResult,
 	ValidationIssue
 } from './types';
-import { mediaByteLength, ProviderError } from './types';
+import { mediaByteLength, ProviderError, unconfirmedPostError } from './types';
 import { requireMediaReader, storedVideoSize, videoValidation } from './video';
 
 export { TELEGRAM_MAX_CHARS, TELEGRAM_MAX_CAPTION_CHARS } from '#lib/domain/validation/text.js';
@@ -66,17 +66,29 @@ interface TelegramApiResponse<T> {
 	parameters?: { retry_after?: number };
 }
 
+/**
+ * `createsPost` marks a call that sends a message. The Bot API takes no
+ * idempotency key, so when such a call gets no clear answer the message may
+ * already be in the channel, and an automatic retry would post it twice.
+ */
 async function callTelegram<T>(
 	botToken: string,
 	method: string,
 	init: RequestInit,
-	fetchImpl: FetchLike
+	fetchImpl: FetchLike,
+	createsPost = false
 ): Promise<T> {
 	const token = botToken.trim();
 	if (!isValidTelegramBotToken(token)) {
 		throw new ProviderError('Invalid Telegram bot token', { status: 401, code: 'auth' });
 	}
-	const res = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/${method}`, init);
+	let res: Response;
+	try {
+		res = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/${method}`, init);
+	} catch (err) {
+		if (createsPost) throw unconfirmedPostError('Telegram', err);
+		throw err;
+	}
 	const rawText = await res.text().catch(() => '');
 	let parsed: TelegramApiResponse<T> | null;
 	try {
@@ -92,6 +104,12 @@ async function callTelegram<T>(
 	const status = parsed?.error_code ?? res.status;
 	const description = parsed?.description?.trim() || `Telegram API error (${status})`;
 	const detail = rawText.slice(0, 600);
+
+	// Telegram answers a refusal with `ok: false`; a success it did not spell out, or a
+	// server error, says nothing about whether the message went out.
+	if (createsPost && ((res.ok && parsed?.ok !== false) || status >= 500)) {
+		throw unconfirmedPostError('Telegram', new Error(`${description}: ${detail}`));
+	}
 
 	if (status === 401) {
 		throw new ProviderError(`Telegram rejected the bot token (${description})`, {
@@ -117,7 +135,8 @@ async function callTelegram<T>(
 	if (status >= 500) {
 		throw new ProviderError(description, { status, code: 'upstream', detail });
 	}
-	throw new ProviderError(description, { status, detail });
+	// Any other refusal ("chat not found", a bad file) repeats on every retry.
+	throw new ProviderError(description, { status, code: 'forbidden', detail });
 }
 
 interface TelegramUser {
@@ -354,7 +373,8 @@ export const telegramProvider: PlatformProvider = {
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({ chat_id: chatId, text })
 				},
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: String(msg.message_id),
@@ -385,7 +405,8 @@ export const telegramProvider: PlatformProvider = {
 				botToken,
 				'sendVideo',
 				{ method: 'POST', body: form },
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: String(msg.message_id),
@@ -410,7 +431,8 @@ export const telegramProvider: PlatformProvider = {
 				botToken,
 				isGif ? 'sendAnimation' : 'sendPhoto',
 				{ method: 'POST', body: form },
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: String(msg.message_id),
@@ -434,7 +456,8 @@ export const telegramProvider: PlatformProvider = {
 			botToken,
 			'sendMediaGroup',
 			{ method: 'POST', body: form },
-			fetchImpl
+			fetchImpl,
+			true
 		);
 		const firstId = msgs[0]?.message_id;
 		return {

@@ -240,6 +240,51 @@ describe('telegramProvider', () => {
 	});
 });
 
+describe('telegram send failures', () => {
+	const creds = { telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' };
+	const send = (fetchImpl: typeof fetch) =>
+		telegramProvider.publish({ text: 'hi' }, creds, undefined, fetchImpl);
+
+	it('treats a send with no answer as possibly posted, so it is not retried', async () => {
+		const dropped = vi.fn(async () => {
+			throw new Error('Network connection lost.');
+		}) as unknown as typeof fetch;
+		await expect(send(dropped)).rejects.toMatchObject({ code: 'unconfirmed', retryable: false });
+	});
+
+	it('treats a server error or an unreadable success as possibly posted', async () => {
+		const badGateway = vi.fn(
+			async () => new Response('<html><title>502</title></html>', { status: 502 })
+		) as unknown as typeof fetch;
+		await expect(send(badGateway)).rejects.toMatchObject({ code: 'unconfirmed' });
+
+		const garbled = vi.fn(
+			async () => new Response('{"ok":tr', { status: 200 })
+		) as unknown as typeof fetch;
+		await expect(send(garbled)).rejects.toMatchObject({ code: 'unconfirmed' });
+	});
+
+	it('does not retry a refusal that will repeat', async () => {
+		const notFound = vi.fn(async () =>
+			jsonResponse({ ok: false, error_code: 400, description: 'Bad Request: chat not found' }, 400)
+		) as unknown as typeof fetch;
+		await expect(send(notFound)).rejects.toMatchObject({
+			status: 400,
+			code: 'forbidden',
+			retryable: false
+		});
+	});
+
+	it('leaves a lookup that fails as it was', async () => {
+		const dropped = vi.fn(async () => {
+			throw new Error('Network connection lost.');
+		}) as unknown as typeof fetch;
+		await expect(
+			telegramVerifyBotAndChat({ botToken: VALID_TOKEN, chatId: '@mychannel', fetchImpl: dropped })
+		).rejects.toThrow('Network connection lost.');
+	});
+});
+
 describe('telegram connect and verify routes', () => {
 	it('connects and verifies a Telegram channel via session', async () => {
 		const { db, close } = await createTestDb();

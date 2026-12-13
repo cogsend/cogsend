@@ -281,8 +281,9 @@ export const UNCONFIRMED_POST_MARK = 'may have been published';
 /**
  * The request that creates a post failed without an answer (timeout, dropped
  * connection) or with a server error, so the platform may have published it.
- * X, LinkedIn, Threads and Instagram take no idempotency key, so a retry cannot
- * be recognised as the same post: retrying on its own would risk a duplicate,
+ * X, LinkedIn, Threads, Instagram, Telegram and Facebook take no idempotency
+ * key, and a retried YouTube upload is a new video, so a retry cannot be
+ * recognised as the same post: retrying on its own would risk a duplicate,
  * and the person has to look first.
  * The wording avoids the words humanizedCause and the auth matchers react to,
  * so it reaches the reader as written.
