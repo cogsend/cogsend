@@ -66,18 +66,24 @@ export interface OAuthCallbackOptions {
 
 /**
  * The stored row for this account: by the platform's account id when both
- * sides have one, otherwise by handle, as it always matched.
+ * sides have one, otherwise by handle, as it always matched. A row stored with
+ * a different id is a different account even when the handle is the same (two
+ * Pages or channels with one name, a handle that changed hands), so it is never
+ * taken over.
  */
 export function findExistingConnection<
 	T extends { handle: string | null; metaJson: string | null }
 >(candidates: T[], handle: string, accountId: unknown, accountIdKey: string | undefined) {
-	if (accountIdKey && typeof accountId === 'string' && accountId) {
-		const byId = candidates.find(
-			(c) => parseJson<Record<string, unknown>>(c.metaJson, {})[accountIdKey] === accountId
-		);
+	const id = accountIdKey && typeof accountId === 'string' && accountId ? accountId : null;
+	const storedId = (c: T) => {
+		const value = parseJson<Record<string, unknown>>(c.metaJson, {})[accountIdKey ?? ''];
+		return typeof value === 'string' && value ? value : null;
+	};
+	if (id) {
+		const byId = candidates.find((c) => storedId(c) === id);
 		if (byId) return byId;
 	}
-	return candidates.find((c) => (c.handle ?? '') === handle);
+	return candidates.find((c) => (c.handle ?? '') === handle && (!id || storedId(c) === null));
 }
 
 /**
