@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
+import { isMp4Brand } from '#lib/domain/media-limits.js';
 import { newId } from '#lib/server/db/client.js';
 import { draftMedia } from '#lib/server/db/schema.js';
 import {
@@ -72,6 +73,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 		try {
 			if (size !== claim.size) return fail('The upload is not the size it started as');
 			const facts = requirePlayableVideo(await probeStoredVideo(locals.media, claim.key, size));
+			if (!isMp4Brand(facts.brand)) return fail('File does not look like an MP4 video');
 			const problem = await videoSlotProblem(locals, draft, claim.segmentIndex);
 			if (problem) return problem;
 			const siblings = await locals.db

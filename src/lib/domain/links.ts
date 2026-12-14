@@ -18,25 +18,32 @@
 const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
 
 // Trailing punctuation is almost never part of the URL (typed `see this.`).
-const TRAILING_PUNCT_RE = /[.,;:!?'\]"'`]+$/;
+const TRAILING_PUNCT = new Set([...".,;:!?']\"'`"]);
 
+/**
+ * The URL without the sentence's trailing punctuation, keeping a `)` that
+ * closes a `(` inside it. One backward pass with running bracket counts:
+ * re-matching and recounting per character was quadratic on a long tail.
+ */
 export function cleanUrl(raw: string): string {
-	let s = raw;
+	let opens = 0;
+	let closes = 0;
+	for (const c of raw) {
+		if (c === '(') opens++;
+		else if (c === ')') closes++;
+	}
+	let end = raw.length;
 	for (;;) {
-		const trimmed = s.replace(TRAILING_PUNCT_RE, '');
-		if (trimmed !== s) {
-			s = trimmed;
+		if (end > 0 && TRAILING_PUNCT.has(raw[end - 1])) {
+			end--;
 			continue;
 		}
-		if (s.endsWith(')')) {
-			const opens = (s.match(/\(/g) || []).length;
-			const closes = (s.match(/\)/g) || []).length;
-			if (closes > opens) {
-				s = s.slice(0, -1);
-				continue;
-			}
+		if (end > 0 && raw[end - 1] === ')' && closes > opens) {
+			end--;
+			closes--;
+			continue;
 		}
-		return s;
+		return raw.slice(0, end);
 	}
 }
 

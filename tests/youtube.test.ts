@@ -244,6 +244,132 @@ describe('youtubeProvider.validate & publish', () => {
 	});
 });
 
+describe('YouTube upload failures', () => {
+	const videoBytes = new TextEncoder().encode('fake-mp4-data');
+	const reader = {
+		async size() {
+			return videoBytes.byteLength;
+		},
+		async getRange() {
+			return videoBytes;
+		},
+		async open() {
+			return {
+				size: videoBytes.byteLength,
+				body: new ReadableStream({
+					start(controller) {
+						controller.enqueue(videoBytes);
+						controller.close();
+					}
+				})
+			};
+		}
+	};
+	const post = { text: 'Description', media: [{ storageKey: 'v1', mime: 'video/mp4' }] };
+
+	/** Answers the init, fails the upload as given, and answers the status check as given. */
+	function uploadFetch(upload: () => Response, status: () => Response) {
+		const statusChecks: string[] = [];
+		const fetchImpl: FetchLike = async (input, init) => {
+			if (String(input).includes('uploadType=resumable')) {
+				return new Response('', {
+					status: 200,
+					headers: { location: 'https://upload.youtube.test/session-1' }
+				});
+			}
+			const range = new Headers(init?.headers).get('content-range');
+			if (range) {
+				statusChecks.push(range);
+				return status();
+			}
+			return upload();
+		};
+		return { fetchImpl, statusChecks };
+	}
+	const dropped = () => {
+		throw new Error('Network connection lost.');
+	};
+	const publish = (fetchImpl: FetchLike) =>
+		youtubeProvider.publish(post, { accessToken: 'yt-at' }, undefined, fetchImpl, {
+			mediaReader: reader
+		});
+
+	it('retries when the session says the upload never finished', async () => {
+		const { fetchImpl, statusChecks } = uploadFetch(
+			dropped,
+			() => new Response(null, { status: 308, headers: { range: 'bytes=0-3' } })
+		);
+		await expect(publish(fetchImpl)).rejects.toThrow('Network connection lost.');
+		expect(statusChecks).toEqual([`bytes */${videoBytes.byteLength}`]);
+	});
+
+	it('retries when nothing arrived at all', async () => {
+		const { fetchImpl } = uploadFetch(dropped, () => new Response(null, { status: 308 }));
+		await expect(publish(fetchImpl)).rejects.toThrow('Network connection lost.');
+	});
+
+	it('records the video when the session says it was created', async () => {
+		const { fetchImpl } = uploadFetch(dropped, () => jsonResponse({ id: 'ytLate' }, 201));
+		await expect(publish(fetchImpl)).resolves.toEqual({
+			remotePostId: 'ytLate',
+			remoteUrl: 'https://www.youtube.com/watch?v=ytLate'
+		});
+	});
+
+	it('asks the person to check when the outcome stays unknown', async () => {
+		const allBytes = `bytes=0-${videoBytes.byteLength - 1}`;
+		for (const [upload, status] of [
+			[() => new Response('busy', { status: 503 }), dropped],
+			[dropped, () => new Response(null, { status: 308, headers: { range: allBytes } })],
+			[() => jsonResponse({}), () => new Response('gone', { status: 404 })]
+		] as const) {
+			const { fetchImpl } = uploadFetch(upload, status);
+			await expect(publish(fetchImpl)).rejects.toMatchObject({
+				code: 'unconfirmed',
+				retryable: false
+			});
+		}
+	});
+
+	it('stops on a refusal without asking the session', async () => {
+		const { fetchImpl, statusChecks } = uploadFetch(
+			() =>
+				jsonResponse(
+					{ error: { code: 400, message: 'Bad title', errors: [{ reason: 'invalidTitle' }] } },
+					400
+				),
+			dropped
+		);
+		await expect(publish(fetchImpl)).rejects.toMatchObject({ code: 'forbidden', retryable: false });
+		expect(statusChecks).toEqual([]);
+	});
+});
+
+describe('YouTube text rules', () => {
+	const video = [{ storageKey: 'v1', mime: 'video/mp4', size: 5000 }];
+
+	it('refuses < and > in a description or title', () => {
+		expect(youtubeProvider.validate({ text: 'I <3 this', media: video })).toEqual([
+			{ field: 'text', message: 'YouTube does not allow < or > in a title or description' }
+		]);
+		expect(
+			youtubeProvider.validate({
+				text: 'Fine',
+				media: video,
+				options: { youtubeTitle: 'a -> b' }
+			})
+		).toEqual([
+			{ field: 'options', message: 'YouTube does not allow < or > in a title or description' }
+		]);
+	});
+
+	it('cuts a long title without splitting an emoji', () => {
+		const title = deriveYoutubeTitle(`${'a'.repeat(99)}😀 tail`);
+		expect(title).toBe('a'.repeat(99));
+		expect(deriveYoutubeTitle('', `${'b'.repeat(98)}😀😀`)).toBe(`${'b'.repeat(98)}😀`);
+	});
+});
+
 describe('YouTube connect and verify routes', () => {
 	let db: Awaited<ReturnType<typeof createTestDb>>['db'];
 	let user: {

@@ -2,9 +2,12 @@ import {
 	and,
 	desc,
 	eq,
+	gt,
 	inArray,
+	isNotNull,
 	isNull,
 	lte,
+	notExists,
 	notInArray,
 	or,
 	type InferSelectModel
@@ -1073,11 +1076,33 @@ export async function deleteDraft(ctx: OperationContext, userId: string, draftId
 	);
 	// Delete the draft row first so a concurrent publish or duplicate cannot
 	// read a live draft whose R2 objects are being deleted out from under it.
+	// The check above ran a query earlier: a claim that started since then is
+	// caught here, in the same statement as the delete.
+	const staleBefore = new Date(Date.now() - STALE_CLAIM_MS);
+	const sending = ctx.db
+		.select({ id: publishTargets.id })
+		.from(publishTargets)
+		.where(
+			and(
+				eq(publishTargets.draftId, drafts.id),
+				gt(publishTargets.updatedAt, staleBefore),
+				or(
+					isNotNull(publishTargets.jobId),
+					and(eq(publishTargets.status, 'publishing'), isNull(publishTargets.remotePostId))
+				)
+			)
+		);
 	const deleted = await ctx.db
 		.delete(drafts)
-		.where(and(eq(drafts.id, draftId), eq(drafts.userId, userId)))
+		.where(and(eq(drafts.id, draftId), eq(drafts.userId, userId), notExists(sending)))
 		.returning({ id: drafts.id });
-	if (deleted.length) await deleteMediaObjects(ctx.media, orphanKeys);
+	if (deleted.length) {
+		await deleteMediaObjects(ctx.media, orphanKeys);
+	} else if (
+		await first(ctx.db.select({ id: drafts.id }).from(drafts).where(eq(drafts.id, draftId)))
+	) {
+		invalid('Publishing in progress — try again shortly', 409);
+	}
 	return { ok: true as const };
 }
 

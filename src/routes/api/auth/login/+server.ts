@@ -6,11 +6,12 @@ import { rateLimitKey } from '#lib/server/rate-limit.js';
 import { setMfaCookie, setSessionCookie } from '#lib/server/cookies.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import { startEnrollChallenge, startLoginChallenge } from '#lib/server/totp.js';
+import { readSmallJson } from '#lib/server/capped-body.js';
 
 export const POST: RequestHandler = async ({ request, locals, cookies, url }) => {
 	try {
-		const body = await request.json().catch(() => null);
-		if (!body || typeof body !== 'object') return fail('Invalid JSON body', 400);
+		const body = await readSmallJson(request);
+		if (!body) return fail('Invalid JSON body', 400);
 		const email = String(body.email || '').trim();
 		const password = String(body.password || '');
 		const remember = body.remember !== false;

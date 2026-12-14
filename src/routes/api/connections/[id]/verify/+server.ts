@@ -22,6 +22,7 @@ import {
 	mastodonInstanceLimits,
 	mastodonVerifyCredentials
 } from '#lib/server/providers/mastodon.js';
+import { classifyProviderError } from '#lib/server/providers/types.js';
 import { isLocalAppUrl } from '#lib/domain/app-url.js';
 import { xLimitFor, type XLimitMeta } from '#lib/domain/x-limits.js';
 import { requireSession } from '#lib/server/require.js';
@@ -499,13 +500,15 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		// Only a rejected credential expires the connection. A 403 is a refusal
 		// of an accepted one, as in publishing, and transients (network, 5xx, bad
 		// stored instance) keep their status so a blip cannot flap a healthy
-		// connection to `expired`.
-		const status = (err as { status?: number } | null)?.status;
-		if (status === 401) {
+		// connection to `expired`. Meta reports a dead token as a 400 with code
+		// 190, so the typed code counts, not only the HTTP status.
+		const { code, status } = classifyProviderError(err);
+		if (code === 'auth' || (code === undefined && status === 401)) {
 			await locals.db
 				.update(connections)
 				.set({ status: 'expired', updatedAt: new Date() })
 				.where(owned);
+			return fail(err instanceof Error ? err.message : 'Unauthorized', 401);
 		}
 		return handleError(err);
 	}

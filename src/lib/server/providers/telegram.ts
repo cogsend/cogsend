@@ -4,6 +4,7 @@ import {
 	TELEGRAM_MAX_CHARS,
 	validateTelegramText
 } from '#lib/domain/validation/text.js';
+import { randomHex } from '#lib/domain/bytes.js';
 import { singlePost } from './flatten';
 import { providerFetch } from './timed-fetch';
 import type {
@@ -16,8 +17,14 @@ import type {
 	PublishResult,
 	ValidationIssue
 } from './types';
-import { mediaByteLength, ProviderError } from './types';
-import { requireMediaReader, storedVideoSize, videoValidation } from './video';
+import { mediaByteLength, ProviderError, unconfirmedPostError } from './types';
+import {
+	fixedLengthBody,
+	requireMediaReader,
+	storedVideoSize,
+	videoValidation,
+	wrapStream
+} from './video';
 
 export { TELEGRAM_MAX_CHARS, TELEGRAM_MAX_CAPTION_CHARS } from '#lib/domain/validation/text.js';
 export { TELEGRAM_MAX_IMAGE_BYTES, TELEGRAM_MAX_IMAGES } from '#lib/domain/media-limits.js';
@@ -66,17 +73,29 @@ interface TelegramApiResponse<T> {
 	parameters?: { retry_after?: number };
 }
 
+/**
+ * `createsPost` marks a call that sends a message. The Bot API takes no
+ * idempotency key, so when such a call gets no clear answer the message may
+ * already be in the channel, and an automatic retry would post it twice.
+ */
 async function callTelegram<T>(
 	botToken: string,
 	method: string,
 	init: RequestInit,
-	fetchImpl: FetchLike
+	fetchImpl: FetchLike,
+	createsPost = false
 ): Promise<T> {
 	const token = botToken.trim();
 	if (!isValidTelegramBotToken(token)) {
 		throw new ProviderError('Invalid Telegram bot token', { status: 401, code: 'auth' });
 	}
-	const res = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/${method}`, init);
+	let res: Response;
+	try {
+		res = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/${method}`, init);
+	} catch (err) {
+		if (createsPost) throw unconfirmedPostError('Telegram', err);
+		throw err;
+	}
 	const rawText = await res.text().catch(() => '');
 	let parsed: TelegramApiResponse<T> | null;
 	try {
@@ -92,6 +111,12 @@ async function callTelegram<T>(
 	const status = parsed?.error_code ?? res.status;
 	const description = parsed?.description?.trim() || `Telegram API error (${status})`;
 	const detail = rawText.slice(0, 600);
+
+	// Telegram answers a refusal with `ok: false`; a success it did not spell out, or a
+	// server error, says nothing about whether the message went out.
+	if (createsPost && ((res.ok && parsed?.ok !== false) || status >= 500)) {
+		throw unconfirmedPostError('Telegram', new Error(`${description}: ${detail}`));
+	}
 
 	if (status === 401) {
 		throw new ProviderError(`Telegram rejected the bot token (${description})`, {
@@ -117,7 +142,8 @@ async function callTelegram<T>(
 	if (status >= 500) {
 		throw new ProviderError(description, { status, code: 'upstream', detail });
 	}
-	throw new ProviderError(description, { status, detail });
+	// Any other refusal ("chat not found", a bad file) repeats on every retry.
+	throw new ProviderError(description, { status, code: 'forbidden', detail });
 }
 
 interface TelegramUser {
@@ -233,25 +259,36 @@ function toBlob(bytes: Uint8Array, mime: string): Blob {
 	);
 }
 
-async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-	const reader = stream.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		if (value) {
-			chunks.push(value);
-			total += value.byteLength;
-		}
+/**
+ * A sendVideo form with the stored video streamed into it, so up to 50 MB goes
+ * out without sitting in the isolate (FormData would hold it two or three times).
+ */
+async function streamedVideoForm(
+	reader: ReturnType<typeof requireMediaReader>,
+	video: MediaAttachment,
+	fields: Record<string, string>
+): Promise<RequestInit> {
+	const stored = await reader.open(video.storageKey!);
+	if (!stored) throw new ProviderError('Stored video missing', { status: 404 });
+	const boundary = `cogsend-${randomHex(12)}`;
+	const enc = new TextEncoder();
+	let head = '';
+	for (const [name, value] of Object.entries(fields)) {
+		head += `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
 	}
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return out;
+	head += `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="video.mp4"\r\nContent-Type: ${video.mime || 'video/mp4'}\r\n\r\n`;
+	const before = enc.encode(head);
+	const after = enc.encode(`\r\n--${boundary}--\r\n`);
+	const length = before.length + stored.size + after.length;
+	return {
+		method: 'POST',
+		headers: {
+			'Content-Type': `multipart/form-data; boundary=${boundary}`,
+			'Content-Length': String(length)
+		},
+		body: fixedLengthBody(wrapStream(before, stored.body, after), length),
+		duplex: 'half'
+	} as RequestInit;
 }
 
 interface TelegramMessage {
@@ -297,6 +334,14 @@ export const telegramProvider: PlatformProvider = {
 			issues.push({
 				field: 'media',
 				message: 'Telegram takes either one video or up to 10 images per post',
+				code: 'media_mix'
+			});
+		}
+		// sendMediaGroup takes photos, videos and documents, not animations.
+		if (images.length > 1 && images.some((m) => (m.mime || '').toLowerCase() === 'image/gif')) {
+			issues.push({
+				field: 'media',
+				message: 'Telegram cannot put a GIF in an album: post the GIF on its own',
 				code: 'media_mix'
 			});
 		}
@@ -354,7 +399,8 @@ export const telegramProvider: PlatformProvider = {
 					headers: { 'content-type': 'application/json' },
 					body: JSON.stringify({ chat_id: chatId, text })
 				},
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: String(msg.message_id),
@@ -365,28 +411,26 @@ export const telegramProvider: PlatformProvider = {
 		const videos = media.filter((m) => (m.mime || '').toLowerCase().startsWith('video/'));
 		if (videos.length === 1) {
 			const video = videos[0];
-			let videoBytes = video.bytes;
-			if (!videoBytes) {
+			const fields: Record<string, string> = {
+				chat_id: chatId,
+				supports_streaming: 'true',
+				...(text ? { caption: text } : {})
+			};
+			let init: RequestInit;
+			if (video.bytes) {
+				const form = new FormData();
+				for (const [name, value] of Object.entries(fields)) form.set(name, value);
+				form.set('video', toBlob(video.bytes, video.mime || 'video/mp4'), 'video.mp4');
+				init = { method: 'POST', body: form };
+			} else {
 				const reader = requireMediaReader(opts?.mediaReader);
 				const size = await storedVideoSize(reader, video.storageKey!);
 				if (size > 50_000_000) {
 					throw new ProviderError('Telegram Bot API takes videos up to 50 MB', { status: 400 });
 				}
-				const opened = await reader.open(video.storageKey!);
-				if (!opened) throw new ProviderError('Stored video missing', { status: 404 });
-				videoBytes = await readStreamBytes(opened.body);
+				init = await streamedVideoForm(reader, video, fields);
 			}
-			const form = new FormData();
-			form.set('chat_id', chatId);
-			form.set('supports_streaming', 'true');
-			if (text) form.set('caption', text);
-			form.set('video', toBlob(videoBytes, video.mime || 'video/mp4'), 'video.mp4');
-			const msg = await callTelegram<TelegramMessage>(
-				botToken,
-				'sendVideo',
-				{ method: 'POST', body: form },
-				fetchImpl
-			);
+			const msg = await callTelegram<TelegramMessage>(botToken, 'sendVideo', init, fetchImpl, true);
 			return {
 				remotePostId: String(msg.message_id),
 				remoteUrl: telegramPostUrl(username, msg.message_id)
@@ -410,7 +454,8 @@ export const telegramProvider: PlatformProvider = {
 				botToken,
 				isGif ? 'sendAnimation' : 'sendPhoto',
 				{ method: 'POST', body: form },
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: String(msg.message_id),
@@ -434,7 +479,8 @@ export const telegramProvider: PlatformProvider = {
 			botToken,
 			'sendMediaGroup',
 			{ method: 'POST', body: form },
-			fetchImpl
+			fetchImpl,
+			true
 		);
 		const firstId = msgs[0]?.message_id;
 		return {

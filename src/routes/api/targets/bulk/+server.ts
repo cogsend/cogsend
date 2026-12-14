@@ -266,7 +266,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					deadline: now.getTime() + INLINE_PUBLISH_MS
 				});
 				locals.waitUntil(task.then(() => undefined).catch(() => undefined));
-				const outcome = await task;
+				let outcome: Awaited<typeof task>;
+				try {
+					outcome = await task;
+				} catch (err) {
+					// One target's failure must not lose the answers for the others, nor
+					// the draft status refresh below. The row is left pending or claimed,
+					// and the scheduler picks it up.
+					console.error(err);
+					retriesStarted += 1;
+					results.push({ id, ok: false, error: 'Retry did not finish — it will be tried again' });
+					continue;
+				}
 				if (outcome.deferred) {
 					deferring = true;
 					results.push({ id, ok: true, status: 'pending' });

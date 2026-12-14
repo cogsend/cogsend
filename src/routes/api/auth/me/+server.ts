@@ -7,12 +7,10 @@ import { draftMedia, drafts, users } from '#lib/server/db/schema.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import { requireSession } from '#lib/server/require.js';
 import {
-	assertAuthGateOpen,
-	assertPasswordGateOpen,
 	clearAuthGate,
 	clearPasswordGate,
-	recordAuthGateFailure,
-	recordPasswordFailure
+	reserveAuthGateAttempt,
+	reservePasswordAttempt
 } from '#lib/server/auth-gate.js';
 import { rateLimitKey } from '#lib/server/rate-limit.js';
 import { checkUserCode } from '#lib/server/totp.js';
@@ -102,26 +100,23 @@ export const DELETE: RequestHandler = async ({ request, locals, cookies, url }) 
 		const row = await getAdminUser(locals.db);
 		if (!row) return fail('This instance has no account yet', 409);
 
-		await assertPasswordGateOpen(locals.db, locals.env, row.id, rateLimitKey(request.headers));
+		// Each attempt is claimed before it is checked, as on the sign-in form:
+		// checking first and counting after let a burst of parallel guesses all
+		// pass the gate before any of them was counted.
+		const ip = rateLimitKey(request.headers);
+		const attempt = await reservePasswordAttempt(locals.db, locals.env, row.id, ip);
 		if (!(await verifyPassword(password, row.passwordHash))) {
-			const gate = await recordPasswordFailure(
-				locals.db,
-				locals.env,
-				row.id,
-				rateLimitKey(request.headers)
-			);
 			return fail(
-				gate.locked ? 'Too many attempts — try again later' : 'That password is not correct',
+				attempt.locked ? 'Too many attempts — try again later' : 'That password is not correct',
 				401
 			);
 		}
-		await clearPasswordGate(locals.db, locals.env, row.id, rateLimitKey(request.headers));
+		await clearPasswordGate(locals.db, locals.env, row.id, ip);
 
 		if (!locals.env.skipTotp) {
-			await assertAuthGateOpen(locals.db, locals.env, row.id, 'totp-gate');
+			const gate = await reserveAuthGateAttempt(locals.db, locals.env, row.id, 'totp-gate');
 			const check = await checkUserCode(locals.db, locals.env, row, code);
 			if (!check.ok) {
-				const gate = await recordAuthGateFailure(locals.db, locals.env, row.id, 'totp-gate');
 				return fail(
 					gate.locked ? 'Too many attempts — try again later' : 'That code is not valid',
 					401

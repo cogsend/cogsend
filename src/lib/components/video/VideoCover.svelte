@@ -54,6 +54,8 @@
 			canvas.width = Math.round(bitmap.width * scale);
 			canvas.height = Math.round(bitmap.height * scale);
 			canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+			// A decoded photo holds its full size in memory until closed.
+			bitmap.close();
 			const jpeg = await new Promise<Blob | null>((resolve) =>
 				canvas.toBlob(resolve, 'image/jpeg', 0.85)
 			);

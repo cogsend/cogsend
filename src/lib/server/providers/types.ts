@@ -281,8 +281,9 @@ export const UNCONFIRMED_POST_MARK = 'may have been published';
 /**
  * The request that creates a post failed without an answer (timeout, dropped
  * connection) or with a server error, so the platform may have published it.
- * X, LinkedIn, Threads and Instagram take no idempotency key, so a retry cannot
- * be recognised as the same post: retrying on its own would risk a duplicate,
+ * X, LinkedIn, Threads, Instagram, Telegram and Facebook take no idempotency
+ * key, and a retried YouTube upload is a new video, so a retry cannot be
+ * recognised as the same post: retrying on its own would risk a duplicate,
  * and the person has to look first.
  * The wording avoids the words humanizedCause and the auth matchers react to,
  * so it reaches the reader as written.
@@ -304,7 +305,9 @@ const MAX_RETRY_AFTER_MS = 60 * 60_000;
  */
 export function summarizeUpstreamBody(body: string, contentType?: string | null): string {
 	const ct = (contentType || '').toLowerCase();
-	const trimmed = body.trimStart();
+	// A <title> sits near the top; the lazy title match is quadratic on a long
+	// body full of unclosed tags, which a hostile instance can send.
+	const trimmed = body.trimStart().slice(0, 16_384);
 	const isHtml =
 		ct.includes('text/html') ||
 		ct.includes('application/xhtml') ||
@@ -372,7 +375,7 @@ export function classifyProviderError(err: unknown): {
 	code?: ProviderErrorCode;
 	retryable?: boolean;
 } {
-	if (err instanceof ProviderError) {
+	if (err instanceof ProviderError || (err instanceof PublishPartialError && err.code)) {
 		return { status: err.status, code: err.code, retryable: err.retryable };
 	}
 	const status =
@@ -395,6 +398,13 @@ export class PublishPartialError extends Error {
 	/** A later segment's video is still processing: park, as for a ProviderError. */
 	readonly pending?: ParkedVideo;
 	readonly retryAfterMs?: number;
+	/** The stopping error's classification, so a part-posted thread retries,
+	 *  expires its account and records detail exactly as that error would. */
+	readonly status?: number;
+	readonly code?: ProviderErrorCode;
+	readonly retryable: boolean = false;
+	readonly detail?: string;
+	readonly dropPending?: boolean;
 
 	constructor(
 		message: string,
@@ -416,6 +426,11 @@ export class PublishPartialError extends Error {
 		if (opts.cause instanceof ProviderError) {
 			if (opts.cause.code === 'processing') this.pending = opts.cause.pending;
 			if (opts.cause.retryAfterMs !== undefined) this.retryAfterMs = opts.cause.retryAfterMs;
+			this.status = opts.cause.status;
+			this.code = opts.cause.code;
+			this.retryable = opts.cause.retryable;
+			this.detail = opts.cause.detail;
+			this.dropPending = opts.cause.dropPending;
 		}
 	}
 }

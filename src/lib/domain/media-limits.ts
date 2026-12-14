@@ -56,8 +56,12 @@ function looksLikeMp4(bytes: Uint8Array): boolean {
 	) {
 		return false;
 	}
-	const major = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-	return !NON_MP4_BRANDS.has(major);
+	return isMp4Brand(String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]));
+}
+
+/** Whether an `ftyp` major brand names an MP4 rather than a MOV, HEIF or 3GPP file. */
+export function isMp4Brand(brand: string): boolean {
+	return !NON_MP4_BRANDS.has(brand);
 }
 
 /** Video validation (mp4 only). Sniffs ftyp when bytes are present. */

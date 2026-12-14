@@ -362,6 +362,13 @@ export async function recoverStalePublishing(db: AppDb, now: Date = new Date()) 
 
 export async function claimDueTargets(db: AppDb, now = new Date(), limit = TICK_BATCH_LIMIT) {
 	const staleBefore = new Date(now.getTime() - STALE_CLAIM_MS);
+	// A row handed to the queue belongs to its consumer until the tag goes
+	// stale. Listing it anyway cost a refused write per row on every tick, and
+	// a queue backlog of them could spend the whole call budget on nothing.
+	const notFreshlyQueued = or(
+		isNull(publishTargets.jobId),
+		lte(publishTargets.updatedAt, staleBefore)
+	);
 	const rows = await db
 		.select()
 		.from(publishTargets)
@@ -383,14 +390,19 @@ export async function claimDueTargets(db: AppDb, now = new Date(), limit = TICK_
 					and(
 						isNotNull(publishTargets.scheduledFor),
 						lte(publishTargets.scheduledFor, now),
-						inArray(publishTargets.status, ['scheduled', 'pending'])
+						inArray(publishTargets.status, ['scheduled', 'pending']),
+						notFreshlyQueued
 					),
 					// "Publish now" rows carry no timestamp: the publish and
 					// retry paths reset them to pending + NULL right before the
 					// inline attempt. If that attempt never ran (evicted
 					// isolate, aborted request, spent statement budget) nothing
 					// else can reach the row, so treat it as due now.
-					and(isNull(publishTargets.scheduledFor), eq(publishTargets.status, 'pending')),
+					and(
+						isNull(publishTargets.scheduledFor),
+						eq(publishTargets.status, 'pending'),
+						notFreshlyQueued
+					),
 					and(
 						eq(publishTargets.status, 'publishing'),
 						lte(publishTargets.updatedAt, staleBefore),

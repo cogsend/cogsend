@@ -168,6 +168,46 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		vi.unstubAllGlobals();
 	});
 
+	it('expires a Facebook Page whose token Meta reports dead with a 400', async () => {
+		const conn = await addConnection(ownerId, {
+			platform: 'facebook',
+			metaJson: JSON.stringify({ fbPageId: '42' }),
+			credentialsEncrypted: await encryptJson(
+				{ fbPageId: '42', fbPageAccessToken: 'page-tok' },
+				TEST_ENV.APP_ENCRYPTION_KEY
+			)
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json(
+					{ error: { code: 190, message: 'Error validating access token' } },
+					{ status: 400 }
+				)
+			)
+		);
+		expect((await verify(conn)).status).toBe(401);
+		expect((await statusOf(conn)).status).toBe('expired');
+
+		const throttled = await addConnection(ownerId, {
+			platform: 'facebook',
+			metaJson: JSON.stringify({ fbPageId: '43' }),
+			credentialsEncrypted: await encryptJson(
+				{ fbPageId: '43', fbPageAccessToken: 'page-tok' },
+				TEST_ENV.APP_ENCRYPTION_KEY
+			)
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({ error: { code: 4, message: 'Too many calls' } }, { status: 400 })
+			)
+		);
+		await verify(throttled);
+		expect((await statusOf(throttled)).status).toBe('active');
+		vi.unstubAllGlobals();
+	});
+
 	it('marks the row active again when the provider accepts the token', async () => {
 		const conn = await addConnection(ownerId, {
 			credentialsEncrypted: await encryptJson(

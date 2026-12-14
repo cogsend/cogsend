@@ -195,7 +195,23 @@ describe('api keys', () => {
 		expect(notAnArray.status).toBe(400);
 		expect(await notAnArray.json()).toEqual({ error: 'scopes must be an array' });
 
-		// Neither attempt minted anything: the active key is the one the earlier
+		const brokenOff = (await keyPOST({
+			request: new Request('http://localhost/api/key', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: new ReadableStream({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('{"scopes":'));
+						controller.error(new Error('connection reset'));
+					}
+				}),
+				duplex: 'half'
+			} as RequestInit),
+			locals: sessionLocals(db, userId)
+		} as never)) as Response;
+		expect(brokenOff.status).toBe(400);
+
+		// No attempt minted anything: the active key is the one the earlier
 		// test left behind, untouched.
 		const active = (await keyGET({ locals: sessionLocals(db, userId) } as never)) as Response;
 		const payload = (await active.json()) as { active: { prefix: string; createdAt: string } };

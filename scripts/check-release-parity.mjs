@@ -95,7 +95,7 @@ const repoDir = repoArg ? resolve(repoArg) : null;
 /**
  * Run `wrangler deploy` in `cwd` against the stand-in API and return what it
  * sent: the asset manifest and the Worker upload. The config gets a stand-in
- * database id, so wrangler provisions nothing, and no trigger.
+ * database id, so wrangler provisions nothing, no trigger and no build step.
  */
 async function captureDeploy(cwd) {
 	captured.session = null;
@@ -104,6 +104,9 @@ async function captureDeploy(cwd) {
 	for (const db of config.d1_databases ?? [])
 		db.database_id = '00000000-0000-0000-0000-000000000000';
 	config.triggers = { crons: [] };
+	// The config comes from the tag, and wrangler runs `build.command` before
+	// it uploads: dropped so tag code never runs in the job that holds secrets.
+	delete config.build;
 	const tempConfig = join(cwd, 'wrangler.parity-check.jsonc');
 	writeFileSync(tempConfig, JSON.stringify(config, null, '\t'));
 	ui.progress(`running wrangler deploy in ${cwd} against a local stand-in API`);

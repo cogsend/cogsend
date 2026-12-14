@@ -348,6 +348,36 @@ describe('xProvider.publish', () => {
 		expect(calls).toEqual(['init', 'append', 'finalize', 'metadata', 'tweet']);
 	});
 
+	it('keeps a media id inside its own path segment', async () => {
+		const paths: string[] = [];
+		const fetchImpl: FetchLike = async (input, init) => {
+			const url = new URL(typeof input === 'string' ? input : input.toString());
+			paths.push(url.pathname);
+			if (url.pathname === '/2/media/upload/initialize')
+				return Response.json({ data: { id: '9/../../tweets' } });
+			if (url.pathname.endsWith('/append')) return new Response(null, { status: 204 });
+			if (url.pathname.endsWith('/finalize')) return Response.json({ data: {} });
+			if (url.pathname === '/2/tweets') {
+				expect(JSON.parse(String(init?.body)).media).toEqual({ media_ids: ['9/../../tweets'] });
+				return Response.json({ data: { id: '333' } }, { status: 201 });
+			}
+			return new Response('unexpected', { status: 500 });
+		};
+		const result = await xProvider.publish(
+			{ text: 'pic', media: [{ bytes: new Uint8Array([1]), mime: 'image/png', size: 1 }] },
+			{ accessToken: 'tok', xUserId: '42', xUsername: 'someone' },
+			undefined,
+			fetchImpl
+		);
+		expect(result.remotePostId).toBe('333');
+		expect(paths).toEqual([
+			'/2/media/upload/initialize',
+			'/2/media/upload/9%2F..%2F..%2Ftweets/append',
+			'/2/media/upload/9%2F..%2F..%2Ftweets/finalize',
+			'/2/tweets'
+		]);
+	});
+
 	it('posts a thread as a reply chain', async () => {
 		const bodies: Array<Record<string, unknown>> = [];
 		let n = 0;

@@ -95,8 +95,9 @@ process.exit(0);
 		// were locked out.
 		expect(statements(root)).toContain('DELETE FROM mfa_challenges;');
 		expect(result.stdout).toContain('new password set for me@example.com');
-		// A password the operator typed is never echoed back.
+		// A password the operator typed is never echoed back, nor the hash made from it.
 		expect(result.stdout).not.toContain('a brand new password');
+		expect(`${result.stdout}${result.stderr}`).not.toMatch(/password_hash|pbkdf2/i);
 	});
 
 	it('can throw the authenticator away too, for a lost phone as well', () => {

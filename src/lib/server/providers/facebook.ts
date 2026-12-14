@@ -4,6 +4,8 @@ import { singlePost } from './flatten';
 import { providerFetch } from './timed-fetch';
 import {
 	ProviderError,
+	summarizeUpstreamBody,
+	unconfirmedPostError,
 	type ConnectionCredentials,
 	type ConnectionMeta,
 	type FetchLike,
@@ -45,6 +47,7 @@ interface GraphErrorBody {
 		type?: string;
 		code?: number;
 		error_subcode?: number;
+		is_transient?: boolean;
 	};
 }
 
@@ -91,7 +94,7 @@ function classifyFacebookError(
 ): ProviderError {
 	const err = parsed?.error;
 	const code = err?.code;
-	const detail = err?.message || rawText || `HTTP ${status}`;
+	const detail = err?.message || summarizeUpstreamBody(rawText) || `HTTP ${status}`;
 	const marker = code ? ` [meta ${code}${err?.error_subcode ? `.${err.error_subcode}` : ''}]` : '';
 	const message = `Facebook ${action} failed (${status}): ${detail}${marker}`;
 
@@ -101,23 +104,46 @@ function classifyFacebookError(
 	if (status === 403 || code === 200 || code === 10) {
 		return new ProviderError(message, { status, code: 'forbidden', detail });
 	}
-	if (status === 429 || code === 4 || code === 17 || code === 32 || code === 613) {
+	if (
+		status === 429 ||
+		code === 4 ||
+		code === 17 ||
+		code === 32 ||
+		code === 613 ||
+		code === 80001
+	) {
 		return new ProviderError(message, { status, code: 'rate_limited', detail });
 	}
-	if (status >= 500 || code === 1 || code === 2) {
+	// 389: Meta's fetcher could not pull a file_url, which passes like the
+	// crawler failures Threads and Instagram see.
+	if (status >= 500 || code === 1 || code === 2 || code === 389 || err?.is_transient === true) {
 		return new ProviderError(message, { status, code: 'upstream', detail });
 	}
-	return new ProviderError(message, { status, detail });
+	// Meta flags its passing failures `is_transient`; any other refusal repeats on every retry.
+	return new ProviderError(message, { status, code: 'forbidden', detail });
 }
 
+/**
+ * `createsPost` marks a call that publishes. The Graph API takes no
+ * idempotency key, so when such a call gets no clear answer the post may
+ * already be on the Page, and an automatic retry would post it twice.
+ */
 async function graphRequest<T>(
 	url: string,
 	init: RequestInit,
 	action: string,
-	fetchImpl: FetchLike
+	fetchImpl: FetchLike,
+	createsPost = false
 ): Promise<T> {
-	const res = await fetchImpl(url, init);
-	const text = await res.text();
+	let res: Response;
+	let text: string;
+	try {
+		res = await fetchImpl(url, init);
+		text = await res.text();
+	} catch (err) {
+		if (createsPost) throw unconfirmedPostError('Facebook', err);
+		throw err;
+	}
 	let parsed: (T & GraphErrorBody) | null;
 	try {
 		parsed = JSON.parse(text) as T & GraphErrorBody;
@@ -125,14 +151,24 @@ async function graphRequest<T>(
 		parsed = null;
 	}
 	if (!res.ok || parsed?.error) {
-		throw classifyFacebookError(action, res.status, parsed, text);
+		const failed = classifyFacebookError(action, res.status, parsed, text);
+		// A 4xx carrying a Graph error is a refusal; only a server error or Meta's
+		// "unknown error" leaves open whether the post went out.
+		const outcomeUnknown =
+			res.status >= 500 || parsed?.error?.code === 1 || parsed?.error?.code === 2;
+		if (createsPost && failed.code === 'upstream' && outcomeUnknown) {
+			throw unconfirmedPostError('Facebook', failed);
+		}
+		throw failed;
 	}
 	if (!parsed) {
-		throw new ProviderError(`Facebook ${action} returned an unexpected response`, {
+		const unexpected = new ProviderError(`Facebook ${action} returned an unexpected response`, {
 			status: res.status,
 			code: 'upstream',
-			detail: text
+			detail: text.slice(0, 600)
 		});
+		if (createsPost) throw unconfirmedPostError('Facebook', unexpected);
+		throw unexpected;
 	}
 	return parsed;
 }
@@ -266,7 +302,20 @@ async function uploadPhoto(input: {
 	if (input.caption) form.set('caption', input.caption);
 	if (input.media.alt?.trim()) form.set('alt_text_custom', input.media.alt.trim());
 
-	if (input.opts?.mediaReader && input.media.storageKey) {
+	if (input.media.bytes) {
+		const mime = input.media.mime || 'application/octet-stream';
+		const bytes = input.media.bytes;
+		form.set(
+			'source',
+			new Blob(
+				[bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+				{
+					type: mime
+				}
+			),
+			`media.${mime.split('/')[1]?.replace('jpeg', 'jpg') || 'bin'}`
+		);
+	} else if (input.opts?.mediaReader && input.media.storageKey) {
 		const { blob, filename } = await readMediaBlob(input.media, input.opts);
 		form.set('source', blob, filename);
 	} else if (input.opts?.mediaUrlFor && input.media.storageKey) {
@@ -286,7 +335,8 @@ async function uploadPhoto(input: {
 			body: form
 		},
 		'photo upload',
-		input.fetchImpl
+		input.fetchImpl,
+		input.published
 	);
 }
 
@@ -371,7 +421,8 @@ export const facebookProvider: PlatformProvider = {
 						body: params.toString()
 					},
 					'video publish',
-					fetchImpl
+					fetchImpl,
+					true
 				);
 				return {
 					remotePostId: data.id,
@@ -390,7 +441,8 @@ export const facebookProvider: PlatformProvider = {
 					body: form
 				},
 				'video publish',
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: data.id,
@@ -442,7 +494,8 @@ export const facebookProvider: PlatformProvider = {
 					body: params.toString()
 				},
 				'multi-photo publish',
-				fetchImpl
+				fetchImpl,
+				true
 			);
 			return {
 				remotePostId: data.id,
@@ -462,7 +515,8 @@ export const facebookProvider: PlatformProvider = {
 				body: params.toString()
 			},
 			'publish',
-			fetchImpl
+			fetchImpl,
+			true
 		);
 		return {
 			remotePostId: data.id,

@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { PlatformId } from '#lib/domain/platforms.js';
 import { SESSION_COOKIE } from './auth';
 import { encryptJson } from './crypto';
+import { accountsErrorUrl } from './connect-error';
 import { first, newId, parseJson, type AppDb } from './db/client';
 import { connections, oauthPending } from './db/schema';
 import type { AppEnv } from './env';
@@ -66,18 +67,24 @@ export interface OAuthCallbackOptions {
 
 /**
  * The stored row for this account: by the platform's account id when both
- * sides have one, otherwise by handle, as it always matched.
+ * sides have one, otherwise by handle, as it always matched. A row stored with
+ * a different id is a different account even when the handle is the same (two
+ * Pages or channels with one name, a handle that changed hands), so it is never
+ * taken over.
  */
 export function findExistingConnection<
 	T extends { handle: string | null; metaJson: string | null }
 >(candidates: T[], handle: string, accountId: unknown, accountIdKey: string | undefined) {
-	if (accountIdKey && typeof accountId === 'string' && accountId) {
-		const byId = candidates.find(
-			(c) => parseJson<Record<string, unknown>>(c.metaJson, {})[accountIdKey] === accountId
-		);
+	const id = accountIdKey && typeof accountId === 'string' && accountId ? accountId : null;
+	const storedId = (c: T) => {
+		const value = parseJson<Record<string, unknown>>(c.metaJson, {})[accountIdKey ?? ''];
+		return typeof value === 'string' && value ? value : null;
+	};
+	if (id) {
+		const byId = candidates.find((c) => storedId(c) === id);
 		if (byId) return byId;
 	}
-	return candidates.find((c) => (c.handle ?? '') === handle);
+	return candidates.find((c) => (c.handle ?? '') === handle && (!id || storedId(c) === null));
 }
 
 /**
@@ -90,9 +97,12 @@ export function findExistingConnection<
 export function createOAuthCallback(opts: OAuthCallbackOptions): RequestHandler {
 	return async ({ url, locals, cookies }) => {
 		const appUrl = locals.env.APP_URL.replace(/\/$/, '');
+		const secret = locals.env.AUTH_SECRET;
 		const code = url.searchParams.get('code');
 		const state = url.searchParams.get('state');
 		const error = url.searchParams.get('error');
+		// Unsigned: this arrives before the state check, so anyone can send it, and
+		// /accounts must show only its own copy for it.
 		if (error)
 			redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(error)}`, toAppOrigin(appUrl));
 		if (!code || !state)
@@ -175,7 +185,7 @@ export function createOAuthCallback(opts: OAuthCallbackOptions): RequestHandler 
 		} catch (e) {
 			if (isRedirect(e)) throw e;
 			const message = e instanceof Error ? e.message : 'oauth_failed';
-			redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(message)}`, toAppOrigin(appUrl));
+			redirect(302, await accountsErrorUrl(appUrl, secret, message), toAppOrigin(appUrl));
 		}
 	};
 }

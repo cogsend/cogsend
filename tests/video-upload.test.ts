@@ -3,10 +3,14 @@ import { eq } from 'drizzle-orm';
 import { probeMp4Bytes } from '#lib/domain/mp4-probe.js';
 import { formatDuration, videoIssues } from '#lib/domain/video-rules.js';
 import { newId, type AppDb } from '#lib/server/db/client.js';
-import { draftMedia, drafts, users } from '#lib/server/db/schema.js';
+import { connections, draftMedia, drafts, publishTargets, users } from '#lib/server/db/schema.js';
 import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import { coverKey, memoryMediaStore } from '#lib/server/media.js';
-import { UPLOAD_PART_BYTES } from '#lib/server/media-uploads.js';
+import {
+	signUploadClaim,
+	UPLOAD_CLAIM_TTL_MS,
+	UPLOAD_PART_BYTES
+} from '#lib/server/media-uploads.js';
 import type { MediaStore } from '#lib/server/providers/types.js';
 import { POST as mediaPOST } from '../src/routes/api/drafts/[id]/media/+server';
 import {
@@ -60,6 +64,32 @@ describe('probeMp4', () => {
 		expect((await probeMp4Bytes(buildMp4({ video: null })))?.videoCodec).toBeNull();
 		expect(await probeMp4Bytes(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]))).toBeNull();
 		expect(await probeMp4Bytes(new TextEncoder().encode('not a video at all, really'))).toBeNull();
+	});
+
+	it('reads a moov stuffed with hundreds of thousands of tracks without falling over', async () => {
+		const tracks = 400_000;
+		const trak = 36;
+		const bytes = new Uint8Array(16 + 8 + tracks * trak);
+		const view = new DataView(bytes.buffer);
+		const text = (at: number, s: string) => {
+			for (let i = 0; i < 4; i++) bytes[at + i] = s.charCodeAt(i);
+		};
+		const put = (at: number, size: number, type: string) => {
+			view.setUint32(at, size);
+			text(at + 4, type);
+		};
+		put(0, 16, 'ftyp');
+		text(8, 'isom');
+		put(16, 8 + tracks * trak, 'moov');
+		for (let t = 0, at = 24; t < tracks; t++, at += trak) {
+			put(at, trak, 'trak');
+			put(at + 8, 28, 'mdia');
+			put(at + 16, 20, 'hdlr');
+			// The handler type follows version, flags and pre_defined.
+			text(at + 32, 'vide');
+		}
+		const facts = await probeMp4Bytes(bytes);
+		expect(facts).toMatchObject({ brand: 'isom', durationMs: 0 });
 	});
 });
 
@@ -308,6 +338,15 @@ describe('video uploads', () => {
 		expect(await db.select().from(draftMedia).where(eq(draftMedia.draftId, draftId))).toEqual([]);
 	});
 
+	it('refuses a QuickTime file sent in parts, as the form route does', async () => {
+		const draftId = await newDraft();
+		const { res, body, claim } = await uploadWhole(draftId, buildMp4({ brand: 'qt  ' }));
+		expect(res.status).toBe(400);
+		expect(body.error).toBe('File does not look like an MP4 video');
+		expect(await media.get(String(claim.key))).toBeNull();
+		expect(await db.select().from(draftMedia).where(eq(draftMedia.draftId, draftId))).toEqual([]);
+	});
+
 	it('refuses a second video, or images, on the same card before any bytes move', async () => {
 		const draftId = await newDraft();
 		expect((await uploadWhole(draftId, buildMp4())).res.status).toBe(201);
@@ -390,6 +429,64 @@ describe('video uploads', () => {
 		expect(late.status).toBe(500);
 	});
 
+	it('stops taking parts once the draft has published', async () => {
+		const draftId = await newDraft();
+		const { body: claim } = await start(draftId, 100);
+		const connectionId = newId();
+		const now = new Date();
+		await db.insert(connections).values({
+			id: connectionId,
+			userId,
+			platform: 'bluesky',
+			handle: `${connectionId}.bsky.social`,
+			credentialsEncrypted: 'x',
+			status: 'active',
+			createdAt: now,
+			updatedAt: now
+		});
+		await db.insert(publishTargets).values({
+			id: newId(),
+			draftId,
+			connectionId,
+			status: 'published',
+			attemptCount: 1,
+			createdAt: now,
+			updatedAt: now
+		});
+		const { res } = await sendPart(draftId, claim, 1, new Uint8Array(100));
+		expect(res.status).toBe(409);
+	});
+
+	it('stops taking parts a day after the upload started, but still lets it be abandoned', async () => {
+		const draftId = await newDraft();
+		const { body: claim } = await start(draftId, 100);
+		const fields = {
+			draftId,
+			key: String(claim.key),
+			uploadId: String(claim.uploadId),
+			size: 100,
+			segmentIndex: 0
+		};
+		const stale = {
+			...claim,
+			token: await signUploadClaim(
+				TEST_ENV.APP_ENCRYPTION_KEY,
+				fields,
+				Date.now() - UPLOAD_CLAIM_TTL_MS - 1000
+			)
+		};
+		const { res } = await sendPart(draftId, stale, 1, new Uint8Array(100));
+		expect(res.status).toBe(403);
+		const { res: done } = await complete(draftId, stale, [{ partNumber: 1, etag: 'x' }]);
+		expect(done.status).toBe(403);
+		const abandoned = (await uploadDELETE({
+			params: { id: draftId },
+			request: json(stale),
+			locals: locals()
+		} as never)) as Response;
+		expect(abandoned.status).toBe(200);
+	});
+
 	it('still takes a small video through the form route, and refuses one it cannot read', async () => {
 		const draftId = await newDraft();
 		const send = (bytes: Uint8Array<ArrayBuffer>) => {
@@ -455,6 +552,32 @@ describe('video uploads', () => {
 			locals: locals()
 		} as never)) as Response;
 		expect(del.status).toBe(200);
+		expect(await media.get(coverKey(String(claim.key)))).toBeNull();
+	});
+
+	it('refuses a cover past 8 MB that arrives without a length', async () => {
+		const draftId = await newDraft();
+		const { claim, body } = await uploadWhole(draftId, buildMp4());
+		const mediaId = (body.media as { id: string }).id;
+		let sent = 0;
+		const endless = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				const chunk = new Uint8Array(1024 * 1024);
+				chunk.set([0xff, 0xd8, 0xff, 0xe0]);
+				sent += chunk.length;
+				controller.enqueue(chunk);
+				if (sent > 64 * 1024 * 1024) controller.close();
+			}
+		});
+		const url = new URL(`http://localhost/x?mediaId=${mediaId}`);
+		const res = (await coverPUT({
+			params: { id: draftId },
+			url,
+			request: new Request(url, { method: 'PUT', body: endless, duplex: 'half' } as RequestInit),
+			locals: locals()
+		} as never)) as Response;
+		expect(res.status).toBe(413);
+		expect(sent).toBeLessThan(16 * 1024 * 1024);
 		expect(await media.get(coverKey(String(claim.key)))).toBeNull();
 	});
 });

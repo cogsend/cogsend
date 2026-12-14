@@ -20,6 +20,7 @@ import {
 	validateLinkedinText,
 	validateThreadsText
 } from '#lib/domain/validation/text.js';
+import { isAuthFailure, isFailureRetryable } from '#lib/server/publish.js';
 import { captureConsole, loggedLines } from './console-spy';
 
 function mockFetch(
@@ -242,6 +243,61 @@ describe('linkedinProvider.publish', () => {
 		);
 		expect(result.remotePostId).toBe('urn:li:share:vid');
 		expect(puts).toHaveLength(2);
+	});
+
+	it('retries a refused upload URL without expiring the account', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/images?action=initializeUpload': async () =>
+				Response.json({
+					value: { uploadUrl: 'https://upload.test/img', image: 'urn:li:image:IMG1' }
+				}),
+			'upload.test/img': () => new Response('Signature expired', { status: 401 }),
+			'/rest/posts': async () => Response.json({ id: 'x' }, { status: 201 })
+		});
+		const err = await linkedinProvider
+			.publish(
+				{ text: 'a', media: [{ bytes: new Uint8Array([1]), mime: 'image/png', size: 1 }] },
+				{ accessToken: 'tok', personUrn: 'urn:li:person:abc' },
+				undefined,
+				fetchImpl
+			)
+			.catch((e: Error) => e);
+		expect(err).toBeInstanceOf(Error);
+		const message = (err as Error).message;
+		expect(message).toBe('LinkedIn image upload failed (401): Signature expired');
+		expect(isAuthFailure(err, message)).toBe(false);
+		expect(isFailureRetryable(err, message)).toBe(true);
+	});
+
+	it('starts a video upload again when a part URL is refused', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/videos?action=initializeUpload': async () =>
+				Response.json({
+					value: {
+						uploadInstructions: [
+							{ uploadUrl: 'https://upload.test/vid-p1', firstByte: 0, lastByte: 9 }
+						],
+						uploadToken: 'tok-vid',
+						video: 'urn:li:video:VID1'
+					}
+				}),
+			'upload.test/vid-p': () => new Response('', { status: 403 })
+		});
+		const store = createTestMedia();
+		await store.put('v.mp4', new Uint8Array(10), 'video/mp4');
+		const err = await linkedinProvider
+			.publish(
+				{ text: 'watch', media: [{ storageKey: 'v.mp4', mime: 'video/mp4', size: 10 }] },
+				{ accessToken: 'tok', personUrn: 'urn:li:person:abc' },
+				undefined,
+				fetchImpl,
+				{ mediaReader: store as never }
+			)
+			.catch((e: Error) => e);
+		const message = (err as Error).message;
+		expect(isAuthFailure(err, message)).toBe(false);
+		expect(isFailureRetryable(err, message)).toBe(true);
+		expect((err as { dropPending?: boolean }).dropPending).toBe(true);
 	});
 
 	it('rejects mixed video+images and non-mp4', async () => {
@@ -1726,6 +1782,66 @@ describe('threads media fetch retries', () => {
 			})
 		).rejects.toThrow(/Invalid parameter/);
 		expect(attempts).toBe(1);
+	});
+
+	it('leaves the retry to the scheduler when the request has no time for another round', async () => {
+		let attempts = 0;
+		const fetchImpl = mockFetch(
+			preflightHandlers({
+				'/threads': async () => {
+					attempts += 1;
+					return new Response(mediaFetchError, { status: 400 });
+				}
+			})
+		);
+		const started = Date.now();
+		await expect(
+			threadsProvider.publish({ text: 'with image', media }, creds, undefined, fetchImpl, {
+				mediaUrlFor: () => 'https://cdn.test/k1',
+				timeLeft: () => 3000
+			})
+		).rejects.toThrow();
+		expect(attempts).toBe(1);
+		expect(Date.now() - started).toBeLessThan(1500);
+	});
+});
+
+describe('threads token refresh', () => {
+	const soon = { accessToken: 'tok', threadsUserId: '123', expiresAt: Date.now() + 60_000 };
+	const answer = (body: unknown, status: number) =>
+		mockFetch({ refresh_access_token: () => Response.json(body, { status }) });
+
+	it('expires the account only when Meta rejects the token', async () => {
+		await expect(
+			threadsProvider.refreshIfNeeded!(
+				soon,
+				answer({ error: { code: 190, message: 'Error validating access token' } }, 400)
+			)
+		).rejects.toMatchObject({ code: 'auth', status: 401 });
+		await expect(
+			threadsProvider.refreshIfNeeded!(soon, answer({ error: { message: 'bad token' } }, 401))
+		).rejects.toMatchObject({ code: 'auth', status: 401 });
+	});
+
+	it('keeps the current token through throttling and other refusals', async () => {
+		const answers: [unknown, number][] = [
+			[{ error: { code: 4, message: 'Application request limit reached' } }, 400],
+			[{ error: { code: 100, message: 'Invalid parameter' } }, 400],
+			[{ error: { code: 2, message: 'Service temporarily unavailable' } }, 400],
+			[{ error: { code: 10, message: 'not now' } }, 403],
+			[{}, 503]
+		];
+		for (const [body, status] of answers) {
+			expect(await threadsProvider.refreshIfNeeded!(soon, answer(body, status))).toBe(soon);
+		}
+	});
+
+	it('renews a token near its end', async () => {
+		const renewed = await threadsProvider.refreshIfNeeded!(
+			soon,
+			answer({ access_token: 'renewed', expires_in: 5_184_000 }, 200)
+		);
+		expect(renewed.accessToken).toBe('renewed');
 	});
 });
 

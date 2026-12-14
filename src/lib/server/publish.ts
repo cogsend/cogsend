@@ -182,7 +182,14 @@ export async function buildNormalizedPost(
 		spoilerText: typeof options.spoilerText === 'string' ? options.spoilerText : undefined,
 		langs: Array.isArray(options.langs) ? (options.langs as string[]) : undefined,
 		poll: parsePollConfig(options.poll) ?? undefined,
-		topicTag: parseThreadsTopic(options.topicTag) ?? undefined
+		topicTag: parseThreadsTopic(options.topicTag) ?? undefined,
+		youtubeTitle: typeof options.youtubeTitle === 'string' ? options.youtubeTitle : undefined,
+		youtubePrivacy:
+			options.youtubePrivacy === 'public' ||
+			options.youtubePrivacy === 'unlisted' ||
+			options.youtubePrivacy === 'private'
+				? options.youtubePrivacy
+				: undefined
 	};
 
 	const segmentsOpt = options.threadSegments as string[] | undefined;
@@ -792,6 +799,7 @@ export async function publishTarget(
 			Math.max(30_000, Math.floor(LEASE_REFRESH_MS / 2))
 		);
 		let result: PublishResult;
+		const credsSent = JSON.stringify(workingCreds);
 		try {
 			result = await provider.publish(
 				content,
@@ -822,6 +830,27 @@ export async function publishTarget(
 			);
 		} finally {
 			clearInterval(heartbeat);
+			// Bluesky refreshes an expired session mid-publish, which rotates its
+			// refresh token: keep the new one, or the next publish presents a dead
+			// token and has to sign in from scratch. Best effort, after the post.
+			if (JSON.stringify(workingCreds) !== credsSent) {
+				try {
+					await db
+						.update(connections)
+						.set({
+							credentialsEncrypted: await encryptJson(workingCreds, env.APP_ENCRYPTION_KEY),
+							updatedAt: new Date()
+						})
+						.where(
+							and(
+								eq(connections.id, conn.id),
+								eq(connections.credentialsEncrypted, currentCiphertext)
+							)
+						);
+				} catch (err) {
+					console.error('[publish] could not keep refreshed credentials', err);
+				}
+			}
 		}
 
 		const published = await db
@@ -895,7 +924,10 @@ export async function publishTarget(
 				.where(eq(connections.id, conn.id));
 		}
 		const partial = err instanceof PublishPartialError ? err : null;
-		const errorDetail = err instanceof ProviderError ? (err.detail ?? null) : null;
+		const errorDetail =
+			err instanceof ProviderError || err instanceof PublishPartialError
+				? (err.detail ?? null)
+				: null;
 		const parked = parkedVideo(err, resumeState.from?.pending ?? null, now.getTime());
 		const finalMessage = parked?.expired
 			? `${message.split(` ${PROCESSING_MARK}`)[0]} took too long to process the video — Retry starts it again`
@@ -926,7 +958,10 @@ export async function publishTarget(
 					err instanceof ProviderError || err instanceof PublishPartialError
 						? err.retryAfterMs
 						: undefined,
-				dropPending: err instanceof ProviderError ? Boolean(err.dropPending) : false,
+				dropPending:
+					err instanceof ProviderError || err instanceof PublishPartialError
+						? Boolean(err.dropPending)
+						: false,
 				segmentHashes: resumeState.hashes
 			}
 		);
@@ -1274,8 +1309,8 @@ export async function refreshDraftStatuses(db: AppDb, draftIds: string[]) {
 
 export function isRetryableError(message: string): boolean {
 	const lower = message.toLowerCase();
-	// The post may already be live (unconfirmedPostError). A thread that failed
-	// part-way is classified by its message alone, so the code is not enough.
+	// The post may already be live (unconfirmedPostError). A thread stopped by
+	// an error without a code reaches here by its message alone.
 	if (lower.includes(UNCONFIRMED_POST_MARK)) return false;
 	// A parked video is waited on, not failed (processingError); the rules in
 	// #lib/domain/video-rules describe the file, which a retry does not change.

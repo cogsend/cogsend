@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { ZERNIO_PENDING_MARKER, fromZernioPlatform } from '#lib/domain/zernio.js';
 import { SESSION_COOKIE } from '#lib/server/auth.js';
+import { accountsErrorUrl } from '#lib/server/connect-error.js';
 import { decryptSecret } from '#lib/server/crypto.js';
 import { first } from '#lib/server/db/client.js';
 import { toAppOrigin } from '#lib/server/oauth-callback.js';
@@ -19,6 +20,7 @@ import { upsertZernioConnection } from '#lib/server/zernio-import.js';
  */
 export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	const appUrl = locals.env.APP_URL.replace(/\/$/, '');
+	const secret = locals.env.AUTH_SECRET;
 	const state = url.searchParams.get('pending');
 	const candidate = splitOAuthState(state);
 	const pending = candidate
@@ -41,7 +43,7 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	const failure = url.searchParams.get('error');
 	if (failure) {
 		const message = url.searchParams.get('error_message') || failure;
-		redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(message)}`, toAppOrigin(appUrl));
+		redirect(302, await accountsErrorUrl(appUrl, secret, message), toAppOrigin(appUrl));
 	}
 	try {
 		const apiKey = await decryptSecret(pending.clientSecretEnc, locals.env.APP_ENCRYPTION_KEY);
@@ -62,10 +64,6 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 		redirect(302, `${appUrl}/accounts?connected=${platform}`, toAppOrigin(appUrl));
 	} catch (e) {
 		if (isRedirect(e)) throw e;
-		redirect(
-			302,
-			`${appUrl}/accounts?error=${encodeURIComponent(zernioApiMessage(e))}`,
-			toAppOrigin(appUrl)
-		);
+		redirect(302, await accountsErrorUrl(appUrl, secret, zernioApiMessage(e)), toAppOrigin(appUrl));
 	}
 };

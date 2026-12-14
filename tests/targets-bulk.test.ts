@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { connections, drafts, publishTargets, users } from '#lib/server/db/schema.js';
 import { newId, type AppDb } from '#lib/server/db/client.js';
-import { createTestDb } from '#lib/server/db/test.js';
+import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
+import { SubrequestBudget } from '#lib/server/budget.js';
+import { memoryMediaStore } from '#lib/server/media.js';
 import { POST as bulkPOST } from '../src/routes/api/targets/bulk/+server';
 
 describe('POST /api/targets/bulk', () => {
@@ -186,6 +188,103 @@ describe('POST /api/targets/bulk', () => {
 		for (const id of [schedA, schedB]) {
 			const rows = await db.select().from(publishTargets).where(eq(publishTargets.id, id));
 			expect(rows[0].status).toBe('cancelled');
+		}
+	});
+});
+
+describe('POST /api/targets/bulk retry', () => {
+	it('answers for every target when one publish throws, and refreshes the draft', async () => {
+		const { db, close } = await createTestDb();
+		try {
+			const now = new Date();
+			const userId = newId();
+			await db.insert(users).values({
+				id: userId,
+				email: 'retry@localhost',
+				passwordHash: 'x',
+				timezone: 'UTC',
+				createdAt: now,
+				updatedAt: now
+			});
+			const draftId = newId();
+			await db.insert(drafts).values({
+				id: draftId,
+				userId,
+				baseBody: 'retry me',
+				status: 'failed',
+				createdAt: now,
+				updatedAt: now
+			});
+			const ids: string[] = [];
+			for (const platform of ['mastodon', 'bluesky']) {
+				const connectionId = newId();
+				await db.insert(connections).values({
+					id: connectionId,
+					userId,
+					platform,
+					credentialsEncrypted: 'enc',
+					status: 'active',
+					createdAt: now,
+					updatedAt: now
+				});
+				const id = newId();
+				ids.push(id);
+				await db.insert(publishTargets).values({
+					id,
+					draftId,
+					connectionId,
+					status: 'failed',
+					attemptCount: 1,
+					createdAt: now,
+					updatedAt: now
+				});
+			}
+			// The first target's claim hits a database that has gone away; the
+			// reset before it, and everything for the second target, still work.
+			let updates = 0;
+			const flaky = new Proxy(db, {
+				get(target, prop, receiver) {
+					if (prop === 'update') {
+						return (...args: unknown[]) => {
+							updates += 1;
+							if (updates === 2) throw new Error('D1_ERROR: network connection lost');
+							return (target.update as (...a: unknown[]) => unknown)(...args);
+						};
+					}
+					return Reflect.get(target, prop, receiver);
+				}
+			});
+			const res = (await bulkPOST({
+				request: new Request('http://localhost/api/targets/bulk', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ op: 'retry', ids })
+				}),
+				locals: {
+					db: flaky,
+					env: TEST_ENV,
+					media: memoryMediaStore(),
+					budget: new SubrequestBudget(1000),
+					waitUntil: () => {},
+					user: {
+						id: userId,
+						email: 'retry@localhost',
+						timezone: 'UTC',
+						totpEnabled: true,
+						mfaVerified: true
+					}
+				}
+			} as never)) as Response;
+			expect(res.status).toBe(200);
+			const { results } = (await res.json()) as {
+				results: { id: string; ok: boolean; error?: string }[];
+			};
+			expect(results.map((r) => r.id)).toEqual(ids);
+			expect(results[0]).toMatchObject({ ok: false, error: /tried again/ });
+			const [draft] = await db.select().from(drafts).where(eq(drafts.id, draftId));
+			expect(draft.status).not.toBe('failed');
+		} finally {
+			close();
 		}
 	});
 });

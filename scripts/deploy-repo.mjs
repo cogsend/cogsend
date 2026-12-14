@@ -59,9 +59,11 @@ const wranglerVersion = JSON.parse(
 const config = parseJsonc(readFileSync('wrangler.jsonc', 'utf8'));
 
 /** The app's config, pointed at the prebuilt files. Everything else carries
- *  over, so a binding added upstream reaches the button's copies too. */
+ *  over, so a binding added upstream reaches the button's copies too, except a
+ *  build step: the copy has no source to build, and Workers Builds would run it
+ *  with a token for the operator's account. */
 function deployRepoConfig(source) {
-	const { main: _main, assets, vars, ...rest } = source;
+	const { main: _main, assets, vars, build: _build, ...rest } = source;
 	return {
 		$schema: 'node_modules/wrangler/config-schema.json',
 		...rest,

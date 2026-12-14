@@ -28,6 +28,9 @@ export type RangeReader = (start: number, end: number) => Promise<Uint8Array | n
 // not a video CogSend can publish, and reading it would cost Worker memory.
 const MAX_MOOV_BYTES = 16 * 1024 * 1024;
 const MAX_TOP_LEVEL_BOXES = 64;
+// A real container holds a few dozen boxes at most. A moov packed with millions
+// of empty ones would otherwise list them all and run the Worker out of memory.
+const MAX_CHILD_BOXES = 1024;
 
 const VIDEO_CODECS: Record<string, string> = {
 	avc1: 'avc',
@@ -71,7 +74,7 @@ interface Box {
 function children(b: Uint8Array, start: number, end: number): Box[] {
 	const out: Box[] = [];
 	let o = start;
-	while (o + 8 <= end) {
+	while (o + 8 <= end && out.length < MAX_CHILD_BOXES) {
 		let size = u32(b, o);
 		const type = fourcc(b, o + 4);
 		let header = 8;
@@ -180,7 +183,7 @@ function readMoov(moov: Uint8Array): Omit<Mp4Facts, 'brand' | 'faststart'> | nul
 	let durationMs =
 		movie && movie.timescale > 0 ? Math.round((movie.duration / movie.timescale) * 1000) : 0;
 	// Fragmented files leave mvhd at zero; the longest track is the next best answer.
-	if (!durationMs) durationMs = Math.max(0, ...tracks.map((t) => t.durationMs));
+	if (!durationMs) durationMs = tracks.reduce((most, t) => Math.max(most, t.durationMs), 0);
 	return {
 		durationMs,
 		width: video?.width || null,

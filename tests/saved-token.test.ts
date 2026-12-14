@@ -172,6 +172,18 @@ describe('the saved update token', () => {
 		expect((await status()).savedToken).toBeNull();
 	});
 
+	it('stops opening for an update once it is replaced or forgotten', async () => {
+		await remember({ token: TOKEN, password: PASSWORD });
+		const { unlockKey } = (await (await unlock(PASSWORD)).json()) as { unlockKey: string };
+		expect(await tokenFromUnlockKey(db, unlockKey)).toBe(TOKEN);
+		await remember({ token: 'cf_replacement_token_0123456789abcdef', password: PASSWORD });
+		await expect(tokenFromUnlockKey(db, unlockKey)).rejects.toThrow('password again');
+
+		const { unlockKey: again } = (await (await unlock(PASSWORD)).json()) as { unlockKey: string };
+		await forgetDELETE({ locals: locals() } as never);
+		await expect(tokenFromUnlockKey(db, again)).rejects.toThrow('password again');
+	});
+
 	it('is dropped, with a reason, when it was locked with an earlier password', async () => {
 		await remember({ token: TOKEN, password: PASSWORD });
 		// `npm run admin:reset` changes the password without the old one.

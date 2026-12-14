@@ -26,6 +26,15 @@ describe('findExistingConnection', () => {
 		expect(findExistingConnection(rows, '@nobody', undefined, undefined)).toBeUndefined();
 	});
 
+	it('never takes over a row that names a different account with the same handle', () => {
+		// Two Facebook Pages called "Acme" with no username share a handle.
+		const pages = [{ id: 'a', handle: 'Acme', metaJson: JSON.stringify({ fbPageId: 'A' }) }];
+		expect(findExistingConnection(pages, 'Acme', 'B', 'fbPageId')).toBeUndefined();
+		expect(findExistingConnection(pages, 'Acme', 'A', 'fbPageId')?.id).toBe('a');
+		// A handle that changed hands is a new account, not the old row.
+		expect(findExistingConnection(rows, '@someone', '99', 'xUserId')).toBeUndefined();
+	});
+
 	it('tolerates unreadable meta', () => {
 		const broken = [{ id: 'x', handle: '@h', metaJson: 'not json' }];
 		expect(findExistingConnection(broken, '@h', '42', 'xUserId')?.id).toBe('x');

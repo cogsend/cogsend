@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { newId, type AppDb } from '#lib/server/db/client.js';
 import { connections, oauthPending, users } from '#lib/server/db/schema.js';
 import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
+import { connectErrorFrom } from '#lib/server/connect-error.js';
 import { POST as connectPOST } from '../src/routes/api/connections/zernio/connect/+server';
 import { GET as callbackGET } from '../src/routes/api/connections/zernio/callback/+server';
 import { isPublicPath } from '../src/hooks.server';
@@ -162,7 +163,12 @@ describe('zernio connect-through', () => {
 			)
 		);
 		expect(failed.status).toBe(302);
-		expect(failed.location).toBe('https://cog.example/accounts?error=You%20cancelled');
+		expect(failed.location).toMatch(
+			/^https:\/\/cog\.example\/accounts\?error=You%20cancelled&sig=/
+		);
+		expect(await connectErrorFrom(new URL(failed.location!), TEST_ENV.AUTH_SECRET)).toBe(
+			'You cancelled'
+		);
 		// Single use either way: the row (and the key inside it) does not outlive
 		// the attempt it was made for.
 		expect(

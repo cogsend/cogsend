@@ -68,11 +68,13 @@ const fail = (message) => {
  *  `WRANGLER_PROFILE` apply exactly as they do for the npm scripts. Failures are
  *  returned rather than fatal: `lib/account.mjs` decides what they mean. */
 function wrangler(args, opts = {}) {
+	// The SQL carries the new password hash, which has no place in a terminal's scrollback.
+	const shown = args.map((arg, i) => (args[i - 1] === '--command' ? '<sql>' : arg)).join(' ');
 	if (DRY && !opts.readOnly) {
-		console.log(`  $ node scripts/wrangler.mjs ${args.join(' ')}   (skipped: dry run)`);
+		console.log(`  $ node scripts/wrangler.mjs ${shown}   (skipped: dry run)`);
 		return { status: 0, stdout: '', stderr: '' };
 	}
-	console.log(`  $ node scripts/wrangler.mjs ${args.join(' ')}`);
+	console.log(`  $ node scripts/wrangler.mjs ${shown}`);
 	const result = spawnSync('node', ['scripts/wrangler.mjs', ...args], { encoding: 'utf8' });
 	if (!opts.quiet) {
 		if (result.stdout?.trim()) console.log(result.stdout.trimEnd());

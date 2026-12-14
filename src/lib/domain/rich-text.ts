@@ -28,7 +28,7 @@ const MENTION_RE = /(^|\s|\()@([a-zA-Z0-9.-]+)\b/g;
 const TAG_RE =
 	// eslint-disable-next-line no-misleading-character-class
 	/(^|\s)[#\uFF03]((?!\uFE0F)[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20E2]*[^\d\s\p{P}\u00AD\u2060\u200A\u200B\u200C\u200D\u20E2]+[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20E2]*)?/gu;
-const TRAILING_PUNCT_RE = /\p{P}+$/u;
+const PUNCT_RE = /^\p{P}$/u;
 const TAG_MAX_GRAPHEMES = 64;
 
 /**
@@ -48,18 +48,41 @@ export function isValidDomain(domain: string): boolean {
  * Wikipedia's `Foo_(bar)`.
  */
 function trimLinkEnd(text: string, start: number, end: number): number {
+	// Counted once and kept as the end moves: recounting per step made a link
+	// ending in many `)` cost quadratic time.
+	let opens = 0;
+	let closes = 0;
+	for (let i = start; i < end; i++) {
+		if (text[i] === '(') opens++;
+		else if (text[i] === ')') closes++;
+	}
 	for (;;) {
 		let next = end;
 		while (next > start && /[.,;:!?"'”’]/.test(text[next - 1])) next--;
-		if (next > start && text[next - 1] === ')') {
-			const link = text.slice(start, next);
-			const opens = link.split('(').length - 1;
-			const closes = link.split(')').length - 1;
-			if (closes > opens) next--;
+		if (next > start && text[next - 1] === ')' && closes > opens) {
+			next--;
+			closes--;
 		}
 		if (next === end) return end;
 		end = next;
 	}
+}
+
+/**
+ * `text` without the trailing characters `drop` matches, by whole code point.
+ * A regex like `/\p{P}+$/` retries from every character of a long run, which is
+ * quadratic on text a key holder controls.
+ */
+export function trimTrailing(text: string, drop: (char: string) => boolean): string {
+	let end = text.length;
+	while (end > 0) {
+		const low = text.charCodeAt(end - 1);
+		const high = end > 1 ? text.charCodeAt(end - 2) : 0;
+		const width = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? 2 : 1;
+		if (!drop(text.slice(end - width, end))) break;
+		end -= width;
+	}
+	return text.slice(0, end);
 }
 
 function graphemeLength(text: string): number {
@@ -77,7 +100,19 @@ const overlaps = (a: { start: number; end: number }, b: { start: number; end: nu
 export function findRichText(text: string): RichTextEntity[] {
 	if (!text) return [];
 	const found: RichTextEntity[] = [];
-	const free = (range: { start: number; end: number }) => !found.some((e) => overlaps(e, range));
+	// Each pass sees its ranges in text order and they never overlap one another,
+	// so one cursor over the earlier passes' sorted entities answers "free" in
+	// linear time. Scanning every entity per range was quadratic in their number.
+	let earlier: RichTextEntity[] = [];
+	let cursor = 0;
+	const nextPass = () => {
+		earlier = [...found].sort((a, b) => a.start - b.start);
+		cursor = 0;
+	};
+	const free = (range: { start: number; end: number }) => {
+		while (cursor < earlier.length && earlier[cursor].end <= range.start) cursor++;
+		return cursor >= earlier.length || !overlaps(earlier[cursor], range);
+	};
 
 	for (const match of text.matchAll(HTTP_LINK_RE)) {
 		const start = match.index;
@@ -86,6 +121,7 @@ export function findRichText(text: string): RichTextEntity[] {
 			found.push({ type: 'link', start, end, uri: text.slice(start, end), bare: false });
 	}
 
+	nextPass();
 	for (const match of text.matchAll(BARE_LINK_RE)) {
 		const domain = match[2];
 		const start = match.index + match[1].length;
@@ -96,8 +132,9 @@ export function findRichText(text: string): RichTextEntity[] {
 		found.push({ type: 'link', ...range, uri: `https://${text.slice(start, end)}`, bare: true });
 	}
 
+	nextPass();
 	for (const match of text.matchAll(MENTION_RE)) {
-		const handle = match[2].replace(/[.-]+$/, '');
+		const handle = trimTrailing(match[2], (c) => c === '.' || c === '-');
 		if (!isValidDomain(handle)) continue;
 		const start = match.index + match[1].length;
 		const range = { start, end: start + 1 + handle.length };
@@ -105,10 +142,11 @@ export function findRichText(text: string): RichTextEntity[] {
 		found.push({ type: 'mention', ...range, handle: handle.toLowerCase() });
 	}
 
+	nextPass();
 	for (const match of text.matchAll(TAG_RE)) {
 		const raw = match[2];
 		if (!raw) continue;
-		const tag = raw.trim().replace(TRAILING_PUNCT_RE, '');
+		const tag = trimTrailing(raw.trim(), (c) => PUNCT_RE.test(c));
 		if (!tag || (tag.length > TAG_MAX_GRAPHEMES && graphemeLength(tag) > TAG_MAX_GRAPHEMES)) {
 			continue;
 		}

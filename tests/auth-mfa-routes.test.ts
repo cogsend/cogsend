@@ -1,11 +1,25 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
-import { hotp, secretFromBase32, totpAt, totpCounter } from '#lib/domain/totp.js';
+import {
+	generateTotpSecret,
+	hotp,
+	secretFromBase32,
+	totpAt,
+	totpCounter
+} from '#lib/domain/totp.js';
+import { encryptSecret } from '#lib/server/crypto.js';
 import { getSessionUser, SESSION_COOKIE } from '#lib/server/auth.js';
 import type { AppDb } from '#lib/server/db/client.js';
 import { totpBackupCodes, users } from '#lib/server/db/schema.js';
 import { createTestAdmin, createTestDb, TEST_ADMIN, TEST_ENV } from '#lib/server/db/test.js';
-import { MFA_COOKIE } from '#lib/server/totp.js';
+import {
+	enrollConfirm,
+	MFA_COOKIE,
+	readChallenge,
+	rotateStart,
+	startLoginChallenge
+} from '#lib/server/totp.js';
+import { PATCH as accountPATCH } from '../src/routes/api/account/+server';
 import { POST as loginPOST } from '../src/routes/api/auth/login/+server';
 import { GET as meGET } from '../src/routes/api/auth/me/+server';
 import { POST as logoutPOST } from '../src/routes/api/auth/logout/+server';
@@ -225,5 +239,74 @@ describe('password + TOTP login routes', () => {
 			locals: await localsFor(jar)
 		} as never)) as Response;
 		expect(((await me.json()) as { user: unknown }).user).toBeNull();
+	});
+});
+
+/**
+ * A sign-in, setup or rotation flow outlives the session that started it, so
+ * taking the account back (a new password, a logout) has to end it too.
+ */
+describe('flows that outlive their session', () => {
+	let db: AppDb;
+	let close: () => void;
+	let user: Awaited<ReturnType<typeof createTestAdmin>>;
+	let secret: ReturnType<typeof generateTotpSecret>;
+
+	beforeAll(async () => {
+		({ db, close } = await createTestDb());
+		user = await createTestAdmin(db, { totpEnabled: true });
+		secret = generateTotpSecret();
+		await db
+			.update(users)
+			.set({ totpSecretEnc: await encryptSecret(secret.base32, TEST_ENV.APP_ENCRYPTION_KEY) })
+			.where(eq(users.id, user.id));
+	});
+	afterAll(() => close());
+
+	const sessionUser = () => ({
+		id: user.id,
+		email: user.email,
+		timezone: 'UTC',
+		totpEnabled: true,
+		mfaVerified: true
+	});
+	const currentCode = () => totpAt(secretFromBase32(secret.base32), Date.now() / 1000);
+
+	it('cannot finish a rotation started before the password changed', async () => {
+		// Whoever held a session started this and kept the new secret.
+		const started = await rotateStart(db, TEST_ENV, sessionUser(), await currentCode());
+
+		const res = (await accountPATCH({
+			request: new Request('http://localhost/api/account', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					currentPassword: TEST_ADMIN.password,
+					newPassword: 'a brand new password'
+				})
+			}),
+			locals: { db, env: TEST_ENV, authMethod: 'session', user: sessionUser() }
+		} as never)) as Response;
+		expect(res.status).toBe(200);
+
+		const newCode = await totpAt(
+			secretFromBase32(started.secret.replace(/\s+/g, '')),
+			Date.now() / 1000
+		);
+		await expect(enrollConfirm(db, TEST_ENV, started.mfaToken, newCode)).rejects.toMatchObject({
+			status: 401
+		});
+	});
+
+	it('ends a pending sign-in on logout even when the session is already gone', async () => {
+		const token = await startLoginChallenge(db, TEST_ENV, user.id, true);
+		const jar = cookieJar({ [MFA_COOKIE]: token });
+		const res = (await logoutPOST({
+			locals: { db, env: TEST_ENV },
+			cookies: jar,
+			url: new URL('http://localhost/api/auth/logout')
+		} as never)) as Response;
+		expect(res.status).toBe(200);
+		expect(await readChallenge(db, TEST_ENV, token)).toBeNull();
 	});
 });

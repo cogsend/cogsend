@@ -157,8 +157,10 @@ function fail(message) {
  * needs it (`wrangler login`).
  */
 function run(cmd, cmdArgs, opts = {}) {
+	// The account's SQL carries its password hash, which has no place in a terminal's scrollback.
+	const shown = cmdArgs.map((arg, i) => (cmdArgs[i - 1] === '--command' ? '<sql>' : arg)).join(' ');
 	if (DRY && !opts.readOnly) {
-		console.log(`  $ ${cmd} ${cmdArgs.join(' ')}   (skipped: dry run)`);
+		console.log(`  $ ${cmd} ${shown}   (skipped: dry run)`);
 		return { status: 0, stdout: '', stderr: '', elapsedMs: 0 };
 	}
 	const startedAt = Date.now();
@@ -175,13 +177,13 @@ function run(cmd, cmdArgs, opts = {}) {
 	const raw = `${stdout}${stderr}`;
 	const show = VERBOSE && !opts.quiet;
 	if (show) {
-		note(`$ ${cmd} ${cmdArgs.join(' ')}`);
+		note(`$ ${cmd} ${shown}`);
 		if (stdout.trim()) process.stdout.write(`${ui.stripToolNoise(stdout)}\n`);
 		if (stderr.trim()) process.stderr.write(`${ui.stripToolNoise(stderr)}\n`);
 	}
 	if (status !== 0 && !opts.allowFailure) {
 		if (!show && !opts.quiet && raw.trim()) process.stderr.write(`${ui.stripToolNoise(raw)}\n`);
-		fail(`${cmd} ${cmdArgs.join(' ')} failed.`);
+		fail(`${cmd} ${shown} failed.`);
 	}
 	return { status, stdout, stderr, elapsedMs: Date.now() - startedAt };
 }
@@ -322,9 +324,10 @@ function writeDevVars(updates) {
 		return `${match[1]}=${value}`;
 	});
 	for (const [key, value] of pending) lines.push(`${key}=${value}`);
-	writeFileSync(DEV_VARS, lines.join('\n'));
 	// It holds the one key that decrypts every stored credential, and it sits in
-	// a checkout: keep it to the operator's account only.
+	// a checkout: keep it to the operator's account only. The mode covers a new
+	// file from its first byte; the chmod, one that was already there.
+	writeFileSync(DEV_VARS, lines.join('\n'), { mode: 0o600 });
 	try {
 		chmodSync(DEV_VARS, 0o600);
 	} catch {

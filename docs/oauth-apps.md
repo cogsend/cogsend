@@ -166,6 +166,8 @@ Without these, those platforms are listed in the accounts dialog with a **Needs 
 
 LinkedIn rejects WebP at publish time — upload JPEG, PNG or GIF.
 
+Telegram sends a GIF only on its own: its albums take no animations, so a GIF beside other images is refused.
+
 Instagram takes nothing but JPEG, and refuses a post with no photo or video. When you attach a PNG or WebP, the composer also stores a JPEG copy of it for Instagram; an image attached before 1.21, uploaded through the API without a copy, or too large for the copy to fit Instagram's 8 MB has to be attached again, or as a JPEG, before it can go there — unless the deployment has the [Images binding](configuration.md#faster-post-thumbnails), which makes the missing copy when the post is scheduled or published. GIFs cannot go to Instagram, and photos must be between 4:5 tall and 1.91:1 wide. Up to 10 photos go out as one carousel: Instagram allows 20, but more would not fit one run's calls on the Workers Free plan. A video goes out as a Reel, on its own. Posting is limited to 100 posts a day per account.
 
 Threads and Instagram media are served to Meta through short-lived signed URLs (2h expiry,

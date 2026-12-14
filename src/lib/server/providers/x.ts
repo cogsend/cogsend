@@ -455,11 +455,14 @@ async function uploadOneMedia(
 		const form = new FormData();
 		form.append('segment_index', String(i));
 		form.append('media', new Blob([slice as BlobPart], { type: mediaType }), 'upload');
-		const appRes = await fetchImpl(`${X_API}/2/media/upload/${mediaId}/append`, {
-			method: 'POST',
-			headers: { Authorization: `Bearer ${token}` },
-			body: form
-		});
+		const appRes = await fetchImpl(
+			`${X_API}/2/media/upload/${encodeURIComponent(mediaId)}/append`,
+			{
+				method: 'POST',
+				headers: { Authorization: `Bearer ${token}` },
+				body: form
+			}
+		);
 		if (!appRes.ok) {
 			throw Object.assign(
 				new Error(
@@ -470,10 +473,13 @@ async function uploadOneMedia(
 		}
 	}
 
-	const finRes = await fetchImpl(`${X_API}/2/media/upload/${mediaId}/finalize`, {
-		method: 'POST',
-		headers: { Authorization: `Bearer ${token}` }
-	});
+	const finRes = await fetchImpl(
+		`${X_API}/2/media/upload/${encodeURIComponent(mediaId)}/finalize`,
+		{
+			method: 'POST',
+			headers: { Authorization: `Bearer ${token}` }
+		}
+	);
 	if (!finRes.ok) {
 		throw Object.assign(
 			new Error(
@@ -612,20 +618,26 @@ async function uploadVideo(
 		const form = new FormData();
 		form.append('segment_index', String(state.next));
 		form.append('media', new Blob([slice as BlobPart], { type: 'video/mp4' }), 'upload');
-		const appRes = await fetchImpl(`${X_API}/2/media/upload/${state.mediaId}/append`, {
-			method: 'POST',
-			headers: { Authorization: `Bearer ${token}` },
-			body: form
-		});
+		const appRes = await fetchImpl(
+			`${X_API}/2/media/upload/${encodeURIComponent(state.mediaId)}/append`,
+			{
+				method: 'POST',
+				headers: { Authorization: `Bearer ${token}` },
+				body: form
+			}
+		);
 		if (!appRes.ok) throw await xFailure('X media upload', appRes);
 		state = { ...state, next: state.next + 1 };
 	}
 	let proc: ReturnType<typeof processingState>;
 	if (!state.finalized) {
-		const finRes = await fetchImpl(`${X_API}/2/media/upload/${state.mediaId}/finalize`, {
-			method: 'POST',
-			headers: { Authorization: `Bearer ${token}` }
-		});
+		const finRes = await fetchImpl(
+			`${X_API}/2/media/upload/${encodeURIComponent(state.mediaId)}/finalize`,
+			{
+				method: 'POST',
+				headers: { Authorization: `Bearer ${token}` }
+			}
+		);
 		if (!finRes.ok) throw await xFailure('X media finalize', finRes);
 		proc = processingState(await finRes.json().catch(() => ({})));
 		state = { ...state, finalized: true };

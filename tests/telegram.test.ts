@@ -240,6 +240,70 @@ describe('telegramProvider', () => {
 	});
 });
 
+describe('telegram send failures', () => {
+	const creds = { telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' };
+	const send = (fetchImpl: typeof fetch) =>
+		telegramProvider.publish({ text: 'hi' }, creds, undefined, fetchImpl);
+
+	it('treats a send with no answer as possibly posted, so it is not retried', async () => {
+		const dropped = vi.fn(async () => {
+			throw new Error('Network connection lost.');
+		}) as unknown as typeof fetch;
+		await expect(send(dropped)).rejects.toMatchObject({ code: 'unconfirmed', retryable: false });
+	});
+
+	it('treats a server error or an unreadable success as possibly posted', async () => {
+		const badGateway = vi.fn(
+			async () => new Response('<html><title>502</title></html>', { status: 502 })
+		) as unknown as typeof fetch;
+		await expect(send(badGateway)).rejects.toMatchObject({ code: 'unconfirmed' });
+
+		const garbled = vi.fn(
+			async () => new Response('{"ok":tr', { status: 200 })
+		) as unknown as typeof fetch;
+		await expect(send(garbled)).rejects.toMatchObject({ code: 'unconfirmed' });
+	});
+
+	it('does not retry a refusal that will repeat', async () => {
+		const notFound = vi.fn(async () =>
+			jsonResponse({ ok: false, error_code: 400, description: 'Bad Request: chat not found' }, 400)
+		) as unknown as typeof fetch;
+		await expect(send(notFound)).rejects.toMatchObject({
+			status: 400,
+			code: 'forbidden',
+			retryable: false
+		});
+	});
+
+	it('leaves a lookup that fails as it was', async () => {
+		const dropped = vi.fn(async () => {
+			throw new Error('Network connection lost.');
+		}) as unknown as typeof fetch;
+		await expect(
+			telegramVerifyBotAndChat({ botToken: VALID_TOKEN, chatId: '@mychannel', fetchImpl: dropped })
+		).rejects.toThrow('Network connection lost.');
+	});
+
+	it('refuses a GIF inside an album', () => {
+		const issues = telegramProvider.validate({
+			text: 'Album',
+			media: [
+				{ mime: 'image/gif', bytes: new Uint8Array([1]) },
+				{ mime: 'image/png', bytes: new Uint8Array([2]) }
+			]
+		});
+		expect(issues.map((i) => i.message)).toContain(
+			'Telegram cannot put a GIF in an album: post the GIF on its own'
+		);
+		expect(
+			telegramProvider.validate({
+				text: 'Gif',
+				media: [{ mime: 'image/gif', bytes: new Uint8Array([1]) }]
+			})
+		).toEqual([]);
+	});
+});
+
 describe('telegram connect and verify routes', () => {
 	it('connects and verifies a Telegram channel via session', async () => {
 		const { db, close } = await createTestDb();
@@ -307,5 +371,48 @@ describe('telegram connect and verify routes', () => {
 		} finally {
 			close();
 		}
+	});
+});
+
+describe('telegram video', () => {
+	const creds = { telegramBotToken: VALID_TOKEN, telegramChatId: '-100555' };
+
+	it('streams a stored video into sendVideo with its caption', async () => {
+		const store = createTestMedia();
+		const bytes = new Uint8Array(3 * 1024 * 1024);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+		await store.put('v.mp4', bytes, 'video/mp4');
+		const seen: { length: string | null; sent: number; form: FormData }[] = [];
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(input, init);
+			expect(req.url).toContain('/sendVideo');
+			const body = await req.arrayBuffer();
+			const form = await new Response(body, {
+				headers: { 'content-type': req.headers.get('content-type') ?? '' }
+			}).formData();
+			seen.push({ length: req.headers.get('content-length'), sent: body.byteLength, form });
+			return jsonResponse({ ok: true, result: { message_id: 77 } });
+		}) as unknown as typeof fetch;
+
+		const result = await telegramProvider.publish(
+			{
+				text: 'launch day\nwatch this',
+				media: [{ storageKey: 'v.mp4', mime: 'video/mp4', size: bytes.length }]
+			},
+			creds,
+			undefined,
+			fetchImpl,
+			{ mediaReader: store as never }
+		);
+
+		expect(result.remotePostId).toBe('77');
+		const { form, length, sent } = seen[0];
+		expect(form.get('chat_id')).toBe('-100555');
+		expect(form.get('supports_streaming')).toBe('true');
+		expect(form.get('caption')).toBe('launch day\nwatch this');
+		const video = form.get('video') as File;
+		expect(video.name).toBe('video.mp4');
+		expect(Buffer.from(await video.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+		expect(Number(length)).toBe(sent);
 	});
 });

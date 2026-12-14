@@ -17,7 +17,9 @@ import {
 	mediaByteLength,
 	processingError,
 	ProviderError,
+	providerErrorForStatus,
 	resumedVideoState,
+	summarizeUpstreamBody,
 	unconfirmedPostError
 } from './types';
 import {
@@ -258,6 +260,26 @@ async function initializeVideoUpload(
 	};
 }
 
+/**
+ * An upload URL carries its own signature, not the member's token, so a 401
+ * or 403 from it means the URL went stale, never that the account needs
+ * reconnecting. The retry starts the upload again to get fresh URLs.
+ */
+async function presignedUploadError(prefix: string, res: Response): Promise<ProviderError> {
+	const body = await res.text();
+	const contentType = res.headers.get('content-type');
+	if (res.status === 401 || res.status === 403) {
+		return new ProviderError(
+			`${prefix} failed (${res.status}): ${summarizeUpstreamBody(body, contentType)}`,
+			{ status: res.status, code: 'upstream', dropPending: true }
+		);
+	}
+	return providerErrorForStatus(prefix, res.status, body, {
+		contentType,
+		retryAfter: res.headers.get('retry-after')
+	});
+}
+
 async function uploadVideoPart(
 	slice: Uint8Array,
 	url: string,
@@ -269,13 +291,7 @@ async function uploadVideoPart(
 		headers: { 'Content-Type': mime },
 		body: slice as unknown as BodyInit
 	});
-	if (!res.ok)
-		throw Object.assign(
-			new Error(
-				`LinkedIn video part upload failed (${res.status}): ${(await res.text()).slice(0, 300)}`
-			),
-			{ status: res.status }
-		);
+	if (!res.ok) throw await presignedUploadError('LinkedIn video part upload', res);
 	// Headers.get is case-insensitive; a missing ETag means finalize would
 	// fail opaquely — throw here with context instead of pushing ''.
 	const etag = res.headers.get('ETag');
@@ -430,13 +446,7 @@ async function putImageBytes(
 		headers: { 'Content-Type': mime },
 		body: bytes as unknown as BodyInit
 	});
-	if (!res.ok)
-		throw Object.assign(
-			new Error(
-				`LinkedIn image upload failed (${res.status}): ${(await res.text()).slice(0, 300)}`
-			),
-			{ status: res.status }
-		);
+	if (!res.ok) throw await presignedUploadError('LinkedIn image upload', res);
 }
 
 async function resolveArticleCard(

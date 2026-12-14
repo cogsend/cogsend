@@ -370,6 +370,35 @@ describe('claimDueTargets stale publishing', () => {
 		await db.delete(publishTargets).where(eq(publishTargets.id, targetId));
 	});
 
+	it('leaves a row the queue holds to its consumer until the tag goes stale', async () => {
+		const now = new Date();
+		const d = newId();
+		await db.insert(drafts).values({
+			id: d,
+			userId,
+			baseBody: 'queued',
+			status: 'scheduled',
+			createdAt: now,
+			updatedAt: now
+		});
+		const targetId = newId();
+		await db.insert(publishTargets).values({
+			id: targetId,
+			draftId: d,
+			connectionId: connId,
+			status: 'scheduled',
+			scheduledFor: new Date(now.getTime() - 60_000),
+			jobId: 'sched-held-by-consumer',
+			attemptCount: 0,
+			createdAt: now,
+			updatedAt: now
+		});
+		expect((await claimDueTargets(db, now)).map((t) => t.id)).not.toContain(targetId);
+		const later = new Date(now.getTime() + 10 * 60_000);
+		expect((await claimDueTargets(db, later)).map((t) => t.id)).toContain(targetId);
+		await db.delete(publishTargets).where(eq(publishTargets.id, targetId));
+	});
+
 	it('hands a stale publishing row to the queue instead of stranding it', async () => {
 		const now = new Date();
 		const d = newId();

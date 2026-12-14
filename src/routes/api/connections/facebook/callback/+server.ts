@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { randomHex } from '#lib/domain/bytes.js';
 import { OAUTH_PENDING_TTL_MS } from '#lib/domain/oauth-pending.js';
 import { SESSION_COOKIE } from '#lib/server/auth.js';
+import { accountsErrorUrl } from '#lib/server/connect-error.js';
 import { decryptSecret, encryptJson } from '#lib/server/crypto.js';
 import { first } from '#lib/server/db/client.js';
 import { oauthPending } from '#lib/server/db/schema.js';
@@ -14,9 +15,12 @@ import { facebookExchangeCode } from '#lib/server/providers/index.js';
 
 export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	const appUrl = locals.env.APP_URL.replace(/\/$/, '');
+	const secret = locals.env.AUTH_SECRET;
 	const code = url.searchParams.get('code');
 	const state = url.searchParams.get('state');
 	const error = url.searchParams.get('error');
+	// Unsigned: this arrives before the state check, so anyone can send it, and
+	// /accounts must show only its own copy for it.
 	if (error) {
 		redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(error)}`, toAppOrigin(appUrl));
 	}
@@ -59,7 +63,11 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 		if (pages.length === 0) {
 			redirect(
 				302,
-				`${appUrl}/accounts?error=${encodeURIComponent('No Facebook Pages found on this account — create or manage a Facebook Page first')}`,
+				await accountsErrorUrl(
+					appUrl,
+					secret,
+					'No Facebook Pages found on this account — create or manage a Facebook Page first'
+				),
 				toAppOrigin(appUrl)
 			);
 		}
@@ -91,6 +99,6 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	} catch (e) {
 		if (isRedirect(e)) throw e;
 		const message = e instanceof Error ? e.message : 'oauth_failed';
-		redirect(302, `${appUrl}/accounts?error=${encodeURIComponent(message)}`, toAppOrigin(appUrl));
+		redirect(302, await accountsErrorUrl(appUrl, secret, message), toAppOrigin(appUrl));
 	}
 };

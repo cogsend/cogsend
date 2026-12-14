@@ -71,6 +71,8 @@ export function blueskyRichText(
 ): { text: string; facets: BlueskyFacet[] } {
 	const facets: BlueskyFacet[] = [];
 	let out = '';
+	// Kept as a running total: measuring all of `out` per entity was quadratic.
+	let outBytes = 0;
 	let last = 0;
 	for (const entity of findRichText(text)) {
 		let feature: BlueskyFacet['features'][number];
@@ -88,13 +90,11 @@ export function blueskyRichText(
 			entity.type === 'link' && !entity.bare && links !== 'full'
 				? shortenBlueskyUrl(entity.uri, links)
 				: typed;
-		out += text.slice(last, entity.start);
-		const byteStart = utf8ByteLength(out);
-		out += shown;
-		facets.push({
-			index: { byteStart, byteEnd: byteStart + utf8ByteLength(shown) },
-			features: [feature]
-		});
+		const between = text.slice(last, entity.start);
+		out += between + shown;
+		const byteStart = outBytes + utf8ByteLength(between);
+		outBytes = byteStart + utf8ByteLength(shown);
+		facets.push({ index: { byteStart, byteEnd: outBytes }, features: [feature] });
 		last = entity.end;
 	}
 	return { text: out + text.slice(last), facets };

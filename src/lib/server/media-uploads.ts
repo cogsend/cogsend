@@ -33,23 +33,41 @@ function messageFor(claim: UploadClaim): string {
 }
 
 /**
+ * Long enough for 300 MB over a slow line. The token travels in a query
+ * string, so it can land in a log; past this it opens nothing.
+ */
+export const UPLOAD_CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
  * What the client carries between the parts of one upload. Signing the whole
  * claim keeps the routes stateless: a part cannot be steered into another
  * draft's object, and the size the checks ran against cannot grow afterwards.
+ * The expiry rides inside the token, so clients still send back the same five
+ * values.
  */
-export async function signUploadClaim(secret: string, claim: UploadClaim): Promise<string> {
-	return hmacHex(await signingKey(secret), messageFor(claim));
+export async function signUploadClaim(
+	secret: string,
+	claim: UploadClaim,
+	now = Date.now()
+): Promise<string> {
+	const expires = (now + UPLOAD_CLAIM_TTL_MS).toString(36);
+	return `${expires}.${await hmacHex(await signingKey(secret), `${messageFor(claim)}:${expires}`)}`;
 }
 
+/** An expired token still names its upload, so it may abandon it but not add to it. */
 export async function verifyUploadClaim(
 	secret: string,
 	claim: UploadClaim,
-	token: string
+	token: string,
+	opts: { allowExpired?: boolean; now?: number } = {}
 ): Promise<boolean> {
-	const expected = await signUploadClaim(secret, claim);
-	const a = utf8Bytes(String(token));
+	const [expires, mac, extra] = String(token).split('.');
+	if (!expires || !mac || extra !== undefined) return false;
+	const expected = await hmacHex(await signingKey(secret), `${messageFor(claim)}:${expires}`);
+	const a = utf8Bytes(mac);
 	const b = utf8Bytes(expected);
-	return a.length === b.length && timingSafeEqual(a, b);
+	if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+	return opts.allowExpired === true || (opts.now ?? Date.now()) <= parseInt(expires, 36);
 }
 
 export function newVideoKey(): string {

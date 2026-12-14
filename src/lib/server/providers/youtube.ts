@@ -9,6 +9,8 @@ import { singlePost } from './flatten';
 import { providerFetch } from './timed-fetch';
 import {
 	ProviderError,
+	summarizeUpstreamBody,
+	unconfirmedPostError,
 	type ConnectionCredentials,
 	type ConnectionMeta,
 	type FetchLike,
@@ -83,21 +85,39 @@ export function youtubeVideoUrl(videoId: string): string {
 	return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
 }
 
+const YOUTUBE_ANGLE_BRACKETS = 'YouTube does not allow < or > in a title or description';
+
 export function normalizeYoutubePrivacy(value: unknown): YoutubePrivacy {
 	if (value === 'unlisted' || value === 'private') return value;
 	return 'public';
 }
 
+/**
+ * The longest whole-character prefix within `max` UTF-16 units: a plain slice
+ * can split an emoji into a lone surrogate, which YouTube refuses.
+ */
+function cutTitle(title: string, max: number): string {
+	if (title.length <= max) return title;
+	let out = '';
+	for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
+		title
+	)) {
+		if (out.length + segment.length > max) break;
+		out += segment;
+	}
+	return out.trimEnd();
+}
+
 export function deriveYoutubeTitle(text: string, explicitTitle?: string | null): string {
 	const cleanExplicit = (explicitTitle ?? '').replace(/\s+/g, ' ').trim();
-	if (cleanExplicit) return cleanExplicit.slice(0, YOUTUBE_MAX_TITLE_CHARS);
+	if (cleanExplicit) return cutTitle(cleanExplicit, YOUTUBE_MAX_TITLE_CHARS);
 	const firstLine =
 		text
 			.split(/\r?\n/)
 			.map((l) => l.trim())
 			.find(Boolean) ?? '';
 	const collapsed = firstLine.replace(/\s+/g, ' ').trim();
-	if (collapsed) return collapsed.slice(0, YOUTUBE_MAX_TITLE_CHARS);
+	if (collapsed) return cutTitle(collapsed, YOUTUBE_MAX_TITLE_CHARS);
 	return 'Untitled video';
 }
 
@@ -107,7 +127,7 @@ function classifyYoutubeError(
 	parsed: GoogleErrorBody | null,
 	rawText: string
 ): ProviderError {
-	let detail = rawText || `HTTP ${status}`;
+	let detail = summarizeUpstreamBody(rawText) || `HTTP ${status}`;
 	let reasons: string[] = [];
 	if (parsed) {
 		if (typeof parsed.error === 'string') {
@@ -137,10 +157,11 @@ function classifyYoutubeError(
 	if (status === 403) {
 		return new ProviderError(message, { status, code: 'forbidden', detail });
 	}
-	if (status >= 500) {
+	if (status >= 500 || status === 408) {
 		return new ProviderError(message, { status, code: 'upstream', detail });
 	}
-	return new ProviderError(message, { status, detail });
+	// Any other refusal (a bad title, an upload limit) repeats on every retry.
+	return new ProviderError(message, { status, code: 'forbidden', detail });
 }
 
 async function googleJson<T>(
@@ -338,6 +359,13 @@ export const youtubeProvider: PlatformProvider = {
 				message: `YouTube title max ${YOUTUBE_MAX_TITLE_CHARS} characters`
 			});
 		}
+		// YouTube refuses both characters in a title or description; without a
+		// title of its own, the title is the description's first line.
+		if (/[<>]/.test(text)) {
+			issues.push({ field: 'text', message: YOUTUBE_ANGLE_BRACKETS });
+		} else if (title && /[<>]/.test(title)) {
+			issues.push({ field: 'options', message: YOUTUBE_ANGLE_BRACKETS });
+		}
 
 		for (const msg of youtubeMediaProblems(media)) {
 			issues.push({ field: 'media', message: msg });
@@ -410,27 +438,69 @@ export const youtubeProvider: PlatformProvider = {
 			});
 		}
 
-		const uploaded = await googleJson<{ id?: string }>(
-			uploadUrl,
-			{
-				method: 'PUT',
-				headers: {
-					'Content-Type': mime,
-					'Content-Length': String(opened.size)
+		let videoId: string | undefined;
+		let failure: unknown;
+		try {
+			const uploaded = await googleJson<{ id?: string }>(
+				uploadUrl,
+				{
+					method: 'PUT',
+					headers: {
+						'Content-Type': mime,
+						'Content-Length': String(opened.size)
+					},
+					body: opened.body
 				},
-				body: opened.body
-			},
-			'video upload',
-			fetchImpl
-		);
-		if (!uploaded.id) {
-			throw new ProviderError('YouTube upload succeeded without returning a video ID', {
-				code: 'upstream'
-			});
+				'video upload',
+				fetchImpl
+			);
+			videoId = uploaded.id;
+			if (!videoId) failure = new Error('YouTube upload succeeded without returning a video ID');
+		} catch (err) {
+			// A refusal (bad metadata, quota) created nothing; anything else may have.
+			if (err instanceof ProviderError && err.code !== 'upstream') throw err;
+			failure = err;
+		}
+		if (!videoId) {
+			const outcome = await uploadOutcome(uploadUrl, opened.size, fetchImpl);
+			if (outcome === 'incomplete') throw failure;
+			if (!outcome) throw unconfirmedPostError('YouTube', failure);
+			videoId = outcome;
 		}
 		return {
-			remotePostId: uploaded.id,
-			remoteUrl: youtubeVideoUrl(uploaded.id)
+			remotePostId: videoId,
+			remoteUrl: youtubeVideoUrl(videoId)
 		};
 	}
 };
+
+/**
+ * Ask the upload session how far the upload got, after a failure left it
+ * unclear. A 308 with bytes still missing means no video exists, so a retry
+ * (a new session) cannot post twice; a 200/201 means the video was created.
+ * Anything else leaves it unknown (null).
+ */
+async function uploadOutcome(
+	uploadUrl: string,
+	size: number,
+	fetchImpl: FetchLike
+): Promise<string | 'incomplete' | null> {
+	try {
+		const res = await fetchImpl(uploadUrl, {
+			method: 'PUT',
+			headers: { 'Content-Range': `bytes */${size}` },
+			body: ''
+		});
+		if (res.status === 308) {
+			const received = /^bytes=0-(\d+)$/.exec(res.headers.get('range') ?? '');
+			const all = received !== null && Number(received[1]) + 1 >= size;
+			// Every byte arrived but the session has not answered yet: it may still finish.
+			return all ? null : 'incomplete';
+		}
+		if (!res.ok) return null;
+		const data = (await res.json().catch(() => null)) as { id?: unknown } | null;
+		return typeof data?.id === 'string' && data.id ? data.id : null;
+	} catch {
+		return null;
+	}
+}

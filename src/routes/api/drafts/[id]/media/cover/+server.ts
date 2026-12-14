@@ -2,6 +2,7 @@ import { and, eq, type InferSelectModel } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { randomHex } from '#lib/domain/bytes.js';
 import { validateImageUpload } from '#lib/domain/media-limits.js';
+import { readCapped } from '#lib/server/capped-body.js';
 import { first, parseJson } from '#lib/server/db/client.js';
 import { draftMedia } from '#lib/server/db/schema.js';
 import { keysUsedOnlyBy, ownDraft, rejectIfNotEditable } from '#lib/server/draft-media.js';
@@ -81,7 +82,8 @@ export const PUT: RequestHandler = async ({ params, request, url, locals }) => {
 		if (blocked) return blocked;
 		const found = await videoRow(locals, params.id, url.searchParams.get('mediaId'));
 		if (!found) return fail('Video not found', 404);
-		const bytes = new Uint8Array(await request.arrayBuffer());
+		const bytes = await readCapped(request, MAX_COVER_BYTES);
+		if (!bytes) return fail('Cover must be 8MB or smaller', 413);
 		const check = validateImageUpload({
 			mime: 'image/jpeg',
 			size: bytes.length,

@@ -18,6 +18,7 @@
  */
 
 import { isBlockedInstanceHost } from '#lib/domain/instance-host.js';
+import { readCapped } from './capped-body';
 import type { FetchLike } from './providers/types';
 
 export interface OpenGraphData {
@@ -308,38 +309,10 @@ export function parseOpenGraphHtml(page: string, baseUrl: string): OpenGraphData
 	};
 }
 
-/**
- * Read a response body up to `maxBytes`, stopping as soon as the limit is
- * crossed. `arrayBuffer()` buffered a hostile or endless response in full
- * before the size check could run, which can OOM the isolate (1102) instead of
- * returning a clean 400.
- */
+/** A capped response body; past the cap a clean 400 rather than an OOM. */
 export async function readCappedBody(res: Response, maxBytes: number): Promise<Uint8Array> {
-	const tooLarge = () => Object.assign(new Error('Preview response too large'), { status: 400 });
-	const declared = Number(res.headers.get('content-length') ?? '');
-	if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge();
-	if (!res.body) return new Uint8Array(await res.arrayBuffer());
-	const reader = res.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			total += value.byteLength;
-			if (total > maxBytes) throw tooLarge();
-			chunks.push(value);
-		}
-	} finally {
-		// Stop a host that keeps pushing bytes after we have given up.
-		await reader.cancel().catch(() => {});
-	}
-	const bytes = new Uint8Array(total);
-	let at = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, at);
-		at += chunk.byteLength;
-	}
+	const bytes = await readCapped(res, maxBytes);
+	if (!bytes) throw Object.assign(new Error('Preview response too large'), { status: 400 });
 	return bytes;
 }
 
@@ -352,54 +325,62 @@ async function fetchWithRedirects(
 	for (let i = 0; i <= OG_MAX_REDIRECTS; i++) {
 		assertPublicHttpUrl(current);
 		const ctrl = new AbortController();
+		// Armed until the body is read too: the signal aborts the stream, so a
+		// host that sends headers and then trickles bytes still times out.
 		const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs);
-		let res: Response;
+		const timedOut = (err: unknown) =>
+			(err as Error)?.name === 'AbortError' || (err as Error)?.name === 'TimeoutError'
+				? Object.assign(new Error('Preview fetch timed out'), { status: 504 })
+				: err;
 		try {
-			res = await fetchImpl(current, {
-				headers: {
-					'User-Agent': 'cogsend/1.0 (+link-preview)',
-					Accept: 'text/html,application/xhtml+xml'
-				},
-				redirect: 'manual',
-				signal: ctrl.signal
-			} as RequestInit);
-		} catch (err) {
-			clearTimeout(timer);
-			if ((err as Error)?.name === 'AbortError' || (err as Error)?.name === 'TimeoutError') {
-				throw Object.assign(new Error('Preview fetch timed out'), { status: 504 });
+			let res: Response;
+			try {
+				res = await fetchImpl(current, {
+					headers: {
+						'User-Agent': 'cogsend/1.0 (+link-preview)',
+						Accept: 'text/html,application/xhtml+xml'
+					},
+					redirect: 'manual',
+					signal: ctrl.signal
+				} as RequestInit);
+			} catch (err) {
+				throw timedOut(err);
 			}
-			throw err;
+			if (
+				res.status === 301 ||
+				res.status === 302 ||
+				res.status === 303 ||
+				res.status === 307 ||
+				res.status === 308
+			) {
+				const loc = res.headers.get('location');
+				if (!loc)
+					throw Object.assign(new Error('Preview redirect without location'), {
+						status: 502
+					});
+				try {
+					current = new URL(loc, current).toString();
+				} catch {
+					throw Object.assign(new Error('Preview redirect is not a valid URL'), {
+						status: 502
+					});
+				}
+				continue;
+			}
+			if (!res.ok) {
+				throw Object.assign(new Error(`Preview fetch failed (${res.status})`), {
+					status: res.status >= 500 ? 502 : 400
+				});
+			}
+			const contentType = res.headers.get('content-type') || '';
+			try {
+				return { finalUrl: current, bytes: await readCappedBody(res, opts.maxBytes), contentType };
+			} catch (err) {
+				throw timedOut(err);
+			}
 		} finally {
 			clearTimeout(timer);
 		}
-		if (
-			res.status === 301 ||
-			res.status === 302 ||
-			res.status === 303 ||
-			res.status === 307 ||
-			res.status === 308
-		) {
-			const loc = res.headers.get('location');
-			if (!loc)
-				throw Object.assign(new Error('Preview redirect without location'), {
-					status: 502
-				});
-			try {
-				current = new URL(loc, current).toString();
-			} catch {
-				throw Object.assign(new Error('Preview redirect is not a valid URL'), {
-					status: 502
-				});
-			}
-			continue;
-		}
-		if (!res.ok) {
-			throw Object.assign(new Error(`Preview fetch failed (${res.status})`), {
-				status: res.status >= 500 ? 502 : 400
-			});
-		}
-		const contentType = res.headers.get('content-type') || '';
-		return { finalUrl: current, bytes: await readCappedBody(res, opts.maxBytes), contentType };
 	}
 	throw Object.assign(new Error('Too many redirects'), { status: 400 });
 }
