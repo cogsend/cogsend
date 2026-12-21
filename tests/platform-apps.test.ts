@@ -270,6 +270,47 @@ describe('LinkedIn org-app credentials', () => {
 		});
 	});
 
+	// The member and org pairs are independent apps in one blob: saving one in a
+	// later step must not wipe the other, or the company-page flow 409s after the
+	// member pair is saved (and vice versa).
+	it('keeps a stored member pair when the org pair is saved in a later step', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret'
+		});
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+		expect((await resolvePlatformCredentials(db, TEST_ENV, 'linkedin'))?.values).toEqual({
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret',
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toEqual({
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+	});
+
+	it('keeps a stored org pair when the member pair is saved in a later step', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret'
+		});
+		expect((await resolvePlatformCredentials(db, TEST_ENV, 'linkedin'))?.values).toEqual({
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret',
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+	});
+
 	it('still refuses a LinkedIn save with neither pair complete', async () => {
 		await expect(
 			savePlatformCredentials(db, TEST_ENV, 'linkedin', { LINKEDIN_ORG_CLIENT_ID: 'org-id' })
