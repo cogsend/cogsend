@@ -6,14 +6,14 @@ Mastodon, Bluesky and Telegram connect with what you already have. LinkedIn, Thr
 
 Each one is the same three steps: create the app, add the redirect URI, give CogSend the app's credentials. The accounts dialog walks through all three: pick a platform marked **Needs setup** and it shows this instance's exact redirect URI and a form for the credentials.
 
-| Platform  | Where                                                                     | Redirect URI                                   | Worker secrets                                 |
-| --------- | ------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
-| LinkedIn  | [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps)     | `{APP_URL}/api/connections/linkedin/callback`  | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
-| Threads   | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/threads/callback`   | `THREADS_APP_ID`, `THREADS_APP_SECRET`         |
-| Instagram | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/instagram/callback` | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`     |
-| Facebook  | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/facebook/callback`  | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`       |
-| YouTube   | [Google Cloud Console](https://console.cloud.google.com/apis/credentials) | `{APP_URL}/api/connections/youtube/callback`   | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`   |
-| X         | [X Developer Portal](https://developer.x.com/en/portal/dashboard)         | `{APP_URL}/api/connections/x/callback`         | `X_CLIENT_ID`, `X_CLIENT_SECRET`               |
+| Platform  | Where                                                                     | Redirect URI                                   | Worker secrets                                                                  |
+| --------- | ------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| LinkedIn  | [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps)     | `{APP_URL}/api/connections/linkedin/callback`  | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`                                  |
+| Threads   | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/threads/callback`   | `THREADS_APP_ID`, `THREADS_APP_SECRET`                                          |
+| Instagram | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/instagram/callback` | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`                                      |
+| Facebook  | [Meta for Developers](https://developers.facebook.com/apps/)              | `{APP_URL}/api/connections/facebook/callback`  | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_LOGIN_CONFIG_ID` (optional) |
+| YouTube   | [Google Cloud Console](https://console.cloud.google.com/apis/credentials) | `{APP_URL}/api/connections/youtube/callback`   | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`                                    |
+| X         | [X Developer Portal](https://developer.x.com/en/portal/dashboard)         | `{APP_URL}/api/connections/x/callback`         | `X_CLIENT_ID`, `X_CLIENT_SECRET`                                                |
 
 The last step works three ways:
 
@@ -102,12 +102,13 @@ Facebook only lets Pages post through its API; personal profiles cannot be conne
 
 1. Create an app in the [Meta for Developers](https://developers.facebook.com/apps/) dashboard with the **Manage everything on your Page** use case (or add **Facebook Login for Business**).
 2. Add the `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` permissions.
-3. Under **Facebook Login → Settings → Valid OAuth Redirect URIs**, enter the redirect URI.
-4. Copy the **App ID** and **App secret** from **App settings → Basic**.
-5. Give CogSend the credentials in the accounts dialog, or set the secrets:
+3. If the app uses **Facebook Login for Business**, create a configuration carrying those permissions and set `FACEBOOK_LOGIN_CONFIG_ID` to its id: the login dialog requests permissions from that configuration and silently drops them without it. A classic Login app does not need one. Keep the configuration id wherever you keep the app credentials — the two are read from one source, so a dialog-saved id is ignored while the app credentials come from Worker secrets.
+4. Under **Facebook Login → Settings → Valid OAuth Redirect URIs**, enter the redirect URI.
+5. Copy the **App ID** and **App secret** from **App settings → Basic**.
+6. Give CogSend the credentials in the accounts dialog, or set the secrets:
 
    ```sh
-   npm run secrets:put FACEBOOK_APP_ID FACEBOOK_APP_SECRET
+   npm run secrets:put FACEBOOK_APP_ID FACEBOOK_APP_SECRET FACEBOOK_LOGIN_CONFIG_ID
    ```
 
 CogSend exchanges your login for never-expiring Page access tokens. If you manage multiple Pages, you can pick which ones to connect after signing in.
