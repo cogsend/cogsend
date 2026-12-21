@@ -40,21 +40,25 @@ describe('Facebook helpers and domain rules', () => {
 			'https://app.example.com/api/connections/facebook/callback'
 		);
 		expect(url.searchParams.get('state')).toBe('st-1');
+		// A classic app (no config id) asks for its permissions with scope.
 		expect(url.searchParams.get('scope')).toContain('pages_manage_posts');
 		expect(url.searchParams.get('scope')).toContain('business_management');
 		expect(url.searchParams.has('config_id')).toBe(false);
-		expect(
-			new URL(
-				facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', 'cfg-9')
-			).searchParams.get('config_id')
-		).toBe('cfg-9');
+		// A Login for Business app names its configuration instead: config_id
+		// replaces scope, and sending both can make the dialog reject the request.
+		const business = new URL(
+			facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', 'cfg-9')
+		);
+		expect(business.searchParams.get('config_id')).toBe('cfg-9');
+		expect(business.searchParams.has('scope')).toBe(false);
 		// A whitespace-only id reads as absent: an empty config_id makes the
-		// dialog fail instead of falling back to the app's own configuration.
-		expect(
-			new URL(
-				facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', '   ')
-			).searchParams.has('config_id')
-		).toBe(false);
+		// dialog fail instead of falling back to the app's own configuration, so
+		// it falls back to the classic scope path.
+		const blank = new URL(
+			facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', '   ')
+		);
+		expect(blank.searchParams.has('config_id')).toBe(false);
+		expect(blank.searchParams.has('scope')).toBe(true);
 
 		expect(facebookPostUrl('111', '111_222')).toBe('https://www.facebook.com/111/posts/222');
 		expect(facebookPostUrl('111', '999')).toBe('https://www.facebook.com/111/posts/999');

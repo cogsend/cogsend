@@ -76,12 +76,18 @@ export function facebookAuthorizeUrl(
 		client_id: appId,
 		redirect_uri: facebookCallbackUri(appUrl),
 		state,
-		scope: FACEBOOK_SCOPES.join(','),
 		response_type: 'code'
 	});
-	// Facebook Login for Business apps ignore the scope parameter unless the
-	// dialog names the configuration whose permissions should be requested.
-	if (configId?.trim()) params.set('config_id', configId.trim());
+	// Meta: config_id "has replaced scope (which should not be used)", so a Login
+	// for Business app takes its permissions from the configuration and sending
+	// scope beside config_id can make the dialog reject the request. A classic
+	// app has no configuration and keeps the scope parameter.
+	const trimmedConfigId = configId?.trim();
+	if (trimmedConfigId) {
+		params.set('config_id', trimmedConfigId);
+	} else {
+		params.set('scope', FACEBOOK_SCOPES.join(','));
+	}
 	return `${OAUTH_DIALOG_BASE}?${params.toString()}`;
 }
 
