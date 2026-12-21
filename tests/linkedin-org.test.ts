@@ -101,6 +101,42 @@ describe('linkedinExchangeOrgCode', () => {
 		).rejects.toThrow(/w_organization_social/);
 	});
 
+	// LinkedIn's token response reports the granted scopes comma-separated even
+	// though the authorize request is space-delimited; a space-only split read
+	// the whole list as one malformed scope and rejected a healthy token at the
+	// consent screen. This is the format that failed in production.
+	it('takes comma-separated granted scopes, the format LinkedIn returns', async () => {
+		const fetchImpl = mockFetch({
+			'/oauth/v2/accessToken': () =>
+				Response.json({
+					access_token: 'tok',
+					scope: 'r_organization_social,w_organization_social,rw_organization_admin'
+				})
+		});
+		const creds = await linkedinExchangeOrgCode(
+			{ clientId: 'cid', clientSecret: 'sec', code: 'code', appUrl: 'https://app.test' },
+			fetchImpl
+		);
+		expect(creds.accessToken).toBe('tok');
+		expect(creds.scopes).toEqual([...LINKEDIN_ORG_SCOPES]);
+	});
+
+	it('still fails when the comma-separated scopes genuinely lack the posting scope', async () => {
+		const fetchImpl = mockFetch({
+			'/oauth/v2/accessToken': () =>
+				Response.json({
+					access_token: 'tok',
+					scope: 'r_organization_social,rw_organization_admin'
+				})
+		});
+		await expect(
+			linkedinExchangeOrgCode(
+				{ clientId: 'cid', clientSecret: 'sec', code: 'code', appUrl: 'https://app.test' },
+				fetchImpl
+			)
+		).rejects.toThrow(/w_organization_social/);
+	});
+
 	it('proceeds when the token response reports no scopes to check', async () => {
 		const fetchImpl = mockFetch({
 			'/oauth/v2/accessToken': () => Response.json({ access_token: 'tok', expires_in: 3600 })

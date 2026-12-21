@@ -827,7 +827,8 @@ export async function linkedinExchangeCode(
 		refreshToken: tok.refresh_token,
 		expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : undefined,
 		tokenType: 'Bearer',
-		scopes: tok.scope ? tok.scope.split(' ') : undefined,
+		// Comma-separated in LinkedIn's response despite the space-delimited request.
+		scopes: tok.scope ? tok.scope.split(/[ ,]+/).filter(Boolean) : undefined,
 		clientId: args.clientId,
 		clientSecret: args.clientSecret,
 		personUrn,
@@ -919,8 +920,10 @@ export async function linkedinExchangeOrgCode(
 	// Posting needs the write scope, and a token without it only fails later at
 	// publish with a cryptic error. Fail here, while the operator is still at the
 	// consent screen, with what to fix. Only when LinkedIn actually reports
-	// scopes — some token responses omit the field, and there is nothing to check.
-	const granted = tok.scope ? tok.scope.split(' ') : undefined;
+	// scopes — some token responses omit the field, and there is nothing to
+	// check. The response field arrives comma-separated even though the
+	// authorize request is space-delimited, so split on both separators.
+	const granted = tok.scope ? tok.scope.split(/[ ,]+/).filter(Boolean) : undefined;
 	if (granted && !granted.includes('w_organization_social'))
 		throw new Error(
 			'The LinkedIn Page app did not grant the posting scope (w_organization_social). Re-authorize and accept the page permissions.'
