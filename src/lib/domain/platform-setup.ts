@@ -82,7 +82,7 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 		consoleUrl: 'https://developers.facebook.com/apps/',
 		consoleName: 'Meta for Developers',
 		consoleRequirement:
-			'Create an app with the Manage everything on your Page use case (or add Facebook Login for Business), add the pages_show_list, pages_read_engagement and pages_manage_posts permissions, and add the redirect URI under Valid OAuth Redirect URIs.',
+			'Create an app with the Manage everything on your Page use case (or add Facebook Login for Business), add the pages_show_list, pages_read_engagement and pages_manage_posts permissions, and add the redirect URI under Valid OAuth Redirect URIs. A Facebook Login for Business app also needs a configuration holding those permissions, whose id you set as FACEBOOK_LOGIN_CONFIG_ID; a classic Login app does not.',
 		redirectField: 'Facebook Login → Settings → Valid OAuth Redirect URIs',
 		docsAnchor: 'facebook',
 		note: 'Connects a Facebook Page you manage (personal profiles cannot post through the API).'
