@@ -1612,7 +1612,11 @@
 													class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
 												/>
 											</summary>
-											<div class="space-y-2 px-3 pb-3 text-xs font-medium text-stone-600">
+											<div
+												class={panel === 'linkedin'
+													? 'min-h-[13.5rem] space-y-2 px-3 pb-3 text-xs font-medium text-stone-600'
+													: 'space-y-2 px-3 pb-3 text-xs font-medium text-stone-600'}
+											>
 												<p>
 													Put {#each missing as secret, index (secret)}{index > 0
 															? ' and '
