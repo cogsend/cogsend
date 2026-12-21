@@ -14,7 +14,6 @@ import {
 	needsSetup,
 	platformConfigured,
 	platformSecretNames,
-	secretsPutCommand,
 	secretsPutCommandFor,
 	setupFor,
 	setupGuideUrl,
@@ -209,16 +208,7 @@ describe('platform setup data', () => {
 		expect(needsSetup('x', configured)).toBe(false);
 		expect(needsSetup('linkedin', configured)).toBe(true);
 	});
-	it('spells out one paste-ready command per platform', () => {
-		expect(secretsPutCommand('linkedin')).toBe(
-			'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_PAGE_CLIENT_ID LINKEDIN_PAGE_CLIENT_SECRET'
-		);
-		expect(secretsPutCommand('threads')).toBe(
-			'npm run secrets:put THREADS_APP_ID THREADS_APP_SECRET'
-		);
-		// X reads its secret when present, so the command offers it even though
-		// `secrets:put` skips a name with no local value.
-		expect(secretsPutCommand('x')).toBe('npm run secrets:put X_CLIENT_ID X_CLIENT_SECRET');
+	it('names the optional secrets each platform carries', () => {
 		expect(PLATFORM_SETUP.x.optionalSecrets).toEqual(['X_CLIENT_SECRET']);
 		expect(PLATFORM_SETUP.facebook.optionalSecrets).toEqual(['FACEBOOK_LOGIN_CONFIG_ID']);
 		expect(PLATFORM_SETUP.linkedin.optionalSecrets).toEqual([

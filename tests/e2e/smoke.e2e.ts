@@ -209,8 +209,7 @@ const OAUTH_SETUP = [
 		id: 'linkedin',
 		name: 'LinkedIn',
 		secrets: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
-		command:
-			'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_PAGE_CLIENT_ID LINKEDIN_PAGE_CLIENT_SECRET'
+		command: 'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET'
 	},
 	{
 		id: 'threads',
@@ -313,6 +312,25 @@ test('a platform without app credentials shows its setup steps, not a failure', 
 	await expect(page.getByTestId('setup-command')).toHaveText(probe.command);
 	for (const secret of probe.secrets) {
 		await expect(page.getByText(secret, { exact: true })).toBeVisible();
+	}
+	if (
+		probe.id === 'linkedin' &&
+		!vars.LINKEDIN_PAGE_CLIENT_ID &&
+		!vars.LINKEDIN_PAGE_CLIENT_SECRET
+	) {
+		// Step 3 follows the selected tab: the Page tab lists the Page pair and
+		// never the member names, and the open step stays open across the switch
+		// (a shared open state), so the dialog keeps its size.
+		await page.getByTestId('linkedin-tab-page').click();
+		const step3 = page.getByTestId('setup-step-3');
+		await expect(step3).toBeVisible();
+		await expect(step3).toContainText('LINKEDIN_PAGE_CLIENT_ID');
+		await expect(step3).not.toContainText('LINKEDIN_CLIENT_ID');
+		await expect(page.getByTestId('setup-command')).toHaveText(
+			'npm run secrets:put LINKEDIN_PAGE_CLIENT_ID LINKEDIN_PAGE_CLIENT_SECRET'
+		);
+		await page.getByTestId('linkedin-tab-profile').click();
+		await expect(page.getByTestId('setup-command')).toHaveText(probe.command);
 	}
 	// The other way to set them, for a reader without the checkout: the panel
 	// must not send someone to a command they cannot run.

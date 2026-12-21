@@ -157,6 +157,11 @@
 	// jumping the owner reported. This state tracks the panel's own toggles
 	// instead, so a re-render writes back the value the user left it at.
 	let step2Open = $state(false);
+	// The Worker-secrets step (step 3) keeps its open state the same way as step
+	// 2, and shares it across the LinkedIn tabs: its visibility can differ per
+	// tab (a tab whose pair is already set has nothing to put), so an unsynced
+	// open state would resize the dialog when the tabs switch.
+	let step3Open = $state(false);
 	let handle = $state('');
 	let appPassword = $state('');
 	let telegramBotToken = $state('');
@@ -542,6 +547,7 @@
 		appFormWarning = null;
 		setupTab = tab;
 		step2Open = credentialSources[platform] === 'app';
+		step3Open = false;
 		modalForm = 'none';
 		setupPanel = platform;
 		showConnectDialog = true;
@@ -551,6 +557,15 @@
 		setupTab = tab;
 		appFormError = null;
 		appFormWarning = null;
+		// Step 3 lists the selected tab's missing names, so a tab whose pair is
+		// already set shows nothing there. Collapsing an open step 3 when the
+		// switch lands on such a tab keeps the shown step and the reserved area
+		// at the same height — the dialog must not resize on a tab switch.
+		const names =
+			tab === 'page'
+				? (PLATFORM_SETUP.linkedin.optionalSecrets ?? [])
+				: PLATFORM_SETUP.linkedin.secrets;
+		if (!names.some((name) => !secretPresence[name])) step3Open = false;
 	}
 
 	// Arrow keys move between the two tabs and focus the new one, as the
@@ -1315,8 +1330,8 @@
 								? (setup.optionalSecrets ?? [])
 								: setup.secrets
 							: secretNames}
-					{@const missing = secretNames.filter((name) => !secretPresence[name])}
-					{@const alreadySet = secretNames.filter((name) => secretPresence[name])}
+					{@const missing = tabSecrets.filter((name) => !secretPresence[name])}
+					{@const alreadySet = tabSecrets.filter((name) => secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
 					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
@@ -1571,58 +1586,72 @@
 							<!-- Secrets need a checkout or the dashboard; a Deploy-button
 							     install has the form above, which needs neither. With every
 							     name already set there is nothing to put, and the command
-							     would render with an empty name list. -->
-							{#if !buttonInstall && missing.length}
-								<details class="group">
-									<summary
-										data-testid="setup-step-3"
-										class="flex cursor-pointer list-none items-center gap-2.5 p-3 text-xs font-bold text-stone-900 hover:bg-stone-50 [&::-webkit-details-marker]:hidden"
-									>
-										<span
-											class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[10px] text-white"
-											>3</span
+							     would render with an empty name list. LinkedIn keeps the
+							     area reserved when that happens: which tab has something
+							     to put changes with the selected tab, and a step that
+							     appears and disappears would resize the dialog on a tab
+							     switch. -->
+							{#if !buttonInstall && (missing.length || panel === 'linkedin')}
+								<div class={panel === 'linkedin' ? 'min-h-[2.75rem]' : undefined}>
+									{#if missing.length}
+										<details
+											class="group"
+											open={step3Open}
+											ontoggle={(e) => (step3Open = e.currentTarget.open)}
 										>
-										Or set them as Worker secrets
-										<ChevronDown
-											class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
-										/>
-									</summary>
-									<div class="space-y-2 px-3 pb-3 text-xs font-medium text-stone-600">
-										<p>
-											Put {#each missing as secret, index (secret)}{index > 0 ? ' and ' : ''}<code
-													class="font-mono text-[11px] text-stone-900">{secret}</code
-												>{/each} in
-											<code class="font-mono text-[11px] text-stone-900">.dev.vars</code> — uncomment
-											the line if it is already there, otherwise add it — then run
-										</p>
-										{#if alreadySet.length}
-											<p>
-												Already set on the Worker:
-												{#each alreadySet as secret, index (secret)}{index > 0 ? ', ' : ''}<code
-														class="font-mono text-[11px] text-stone-900">{secret}</code
-													>{/each}.
-											</p>
-										{/if}
-										<div
-											class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
-										>
-											<code
-												class="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] whitespace-nowrap text-stone-900 select-all"
-												data-testid="setup-command">{command}</code
+											<summary
+												data-testid="setup-step-3"
+												class="flex cursor-pointer list-none items-center gap-2.5 p-3 text-xs font-bold text-stone-900 hover:bg-stone-50 [&::-webkit-details-marker]:hidden"
 											>
-											<CopyButton value={command} ariaLabel="Copy the secrets command" />
-										</div>
-										<p class="text-[11px] text-stone-500">
-											No checkout on this machine? Add them in the Cloudflare dashboard instead:
-											Workers → your Worker → Settings → Variables and Secrets, then press Deploy.
-										</p>
-										<p class="text-[11px] text-stone-500">
-											Then reload this page: secrets go live as soon as the command finishes, with
-											no redeploy step. Worker secrets take precedence over credentials entered
-											above.
-										</p>
-									</div>
-								</details>
+												<span
+													class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[10px] text-white"
+													>3</span
+												>
+												Or set them as Worker secrets
+												<ChevronDown
+													class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
+												/>
+											</summary>
+											<div class="space-y-2 px-3 pb-3 text-xs font-medium text-stone-600">
+												<p>
+													Put {#each missing as secret, index (secret)}{index > 0
+															? ' and '
+															: ''}<code class="font-mono text-[11px] text-stone-900">{secret}</code
+														>{/each} in
+													<code class="font-mono text-[11px] text-stone-900">.dev.vars</code> — uncomment
+													the line if it is already there, otherwise add it — then run
+												</p>
+												{#if alreadySet.length}
+													<p>
+														Already set on the Worker:
+														{#each alreadySet as secret, index (secret)}{index > 0 ? ', ' : ''}<code
+																class="font-mono text-[11px] text-stone-900">{secret}</code
+															>{/each}.
+													</p>
+												{/if}
+												<div
+													class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
+												>
+													<code
+														class="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] whitespace-nowrap text-stone-900 select-all"
+														data-testid="setup-command">{command}</code
+													>
+													<CopyButton value={command} ariaLabel="Copy the secrets command" />
+												</div>
+												<p class="text-[11px] text-stone-500">
+													No checkout on this machine? Add them in the Cloudflare dashboard instead:
+													Workers → your Worker → Settings → Variables and Secrets, then press
+													Deploy.
+												</p>
+												<p class="text-[11px] text-stone-500">
+													Then reload this page: secrets go live as soon as the command finishes,
+													with no redeploy step. Worker secrets take precedence over credentials
+													entered above.
+												</p>
+											</div>
+										</details>
+									{/if}
+								</div>
 							{/if}
 						</div>
 						{#if setup.note}

@@ -221,14 +221,11 @@ export function platformConfigured(id: OAuthPlatformId, present: Record<string, 
 	return PLATFORM_SETUP[id].secrets.every((name) => present[name] === true);
 }
 
-/** The command for exactly these secret names, in the order given. */
+/** The command for exactly these secret names, in the order given. The dialog
+ *  builds it from the selected tab's missing names: LinkedIn has two apps, and
+ *  one combined command would name a pair the open tab does not collect. */
 export function secretsPutCommandFor(names: readonly string[]): string {
 	return `npm run secrets:put ${names.join(' ')}`;
-}
-
-/** The whole set for a platform: what the docs and tests quote. */
-export function secretsPutCommand(id: OAuthPlatformId): string {
-	return secretsPutCommandFor(platformSecretNames(id));
 }
 
 /** Must equal what the connect route sends the provider, so it takes the
