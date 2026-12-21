@@ -39,7 +39,7 @@ export const POST: RequestHandler = async ({ locals, cookies }) => {
 				appId,
 				locals.env.APP_URL,
 				bound,
-				credentials?.values.FACEBOOK_LOGIN_CONFIG_ID ?? locals.env.FACEBOOK_LOGIN_CONFIG_ID
+				credentials?.values.FACEBOOK_LOGIN_CONFIG_ID
 			)
 		});
 	} catch (err) {

@@ -298,8 +298,9 @@ describe('connect routes', () => {
 		const url = new URL(body.authorizeUrl);
 		expect(url.searchParams.get('client_id')).toBe('fb-app');
 		// The config id is what makes a Login for Business dialog request the
-		// configuration's permissions; the precedence line that feeds it
-		// (stored value, then env) is the easiest part to regress.
+		// configuration's permissions. The route reads it from the resolved
+		// credential unit alone — env first, then the dialog's stored pair — so a
+		// stray env value cannot bleed into a dialog-saved connection.
 		expect(url.searchParams.get('config_id')).toBe('fb-config');
 
 		// With no config id set the dialog URL simply omits the parameter, and

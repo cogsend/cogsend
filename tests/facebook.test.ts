@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { altReaches } from '#lib/domain/alt-text.js';
 import { fromZernioPlatform, toZernioPlatform } from '#lib/domain/zernio.js';
 import { decryptJson, encryptJson } from '#lib/server/crypto.js';
+import { savePlatformCredentials } from '#lib/server/platform-credentials.js';
 import { connections, oauthPending } from '#lib/server/db/schema.js';
 import { createTestAdmin, createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import {
@@ -644,5 +645,25 @@ describe('Facebook connect, page picker, and verify routes', () => {
 			cookies: { get: () => 'sess-1' }
 		} as unknown as Parameters<typeof connectStart>[0]);
 		expect(res.status).toBe(409);
+	});
+
+	it('POST /api/connections/facebook reads the config id from the resolved pair only', async () => {
+		// A dialog-saved pair without a config id, while env holds a config id but
+		// no app credentials: the connect resolves the stored pair as a unit, so
+		// the env config id — which belongs to a different app — must not bleed in.
+		await savePlatformCredentials(db, env, 'facebook', {
+			FACEBOOK_APP_ID: 'fb-app-dialog',
+			FACEBOOK_APP_SECRET: 'fb-secret-dialog'
+		});
+		const strayConfigEnv = { ...TEST_ENV, FACEBOOK_LOGIN_CONFIG_ID: 'env-stray-config' };
+		const res = await connectStart({
+			locals: { db, env: strayConfigEnv, user, authMethod: 'session' },
+			cookies: { get: () => 'sess-1' }
+		} as unknown as Parameters<typeof connectStart>[0]);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { authorizeUrl: string };
+		const url = new URL(body.authorizeUrl);
+		expect(url.searchParams.get('client_id')).toBe('fb-app-dialog');
+		expect(url.searchParams.has('config_id')).toBe(false);
 	});
 });
