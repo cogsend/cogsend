@@ -48,6 +48,13 @@ describe('Facebook helpers and domain rules', () => {
 				facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', 'cfg-9')
 			).searchParams.get('config_id')
 		).toBe('cfg-9');
+		// A whitespace-only id reads as absent: an empty config_id makes the
+		// dialog fail instead of falling back to the app's own configuration.
+		expect(
+			new URL(
+				facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', '   ')
+			).searchParams.has('config_id')
+		).toBe(false);
 
 		expect(facebookPostUrl('111', '111_222')).toBe('https://www.facebook.com/111/posts/222');
 		expect(facebookPostUrl('111', '999')).toBe('https://www.facebook.com/111/posts/999');

@@ -28,7 +28,7 @@ const GRAPH_VIDEO_BASE = 'https://graph-video.facebook.com/v21.0';
 const OAUTH_DIALOG_BASE = 'https://www.facebook.com/v21.0/dialog/oauth';
 
 // /me/accounts hides Pages owned by a Meta business portfolio unless the token
-// carries business_management; enforced on every Graph version since v19.
+// carries business_management.
 export const FACEBOOK_SCOPES = [
 	'business_management',
 	'pages_show_list',
@@ -81,7 +81,7 @@ export function facebookAuthorizeUrl(
 	});
 	// Facebook Login for Business apps ignore the scope parameter unless the
 	// dialog names the configuration whose permissions should be requested.
-	if (configId) params.set('config_id', configId);
+	if (configId?.trim()) params.set('config_id', configId.trim());
 	return `${OAUTH_DIALOG_BASE}?${params.toString()}`;
 }
 
