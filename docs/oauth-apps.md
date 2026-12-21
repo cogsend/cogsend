@@ -51,6 +51,19 @@ The dialog's first step has **Copy the agent prompt**: instructions for a browse
    npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET
    ```
 
+5. To post to company pages as well, create a second app whose only product is
+   the **Community Management API**. LinkedIn requires that product to be alone
+   on its app, so it cannot share one with the app above. Add the same redirect
+   URI to that app, then set its pair:
+
+   ```sh
+   npm run secrets:put LINKEDIN_ORG_CLIENT_ID LINKEDIN_ORG_CLIENT_SECRET
+   ```
+
+   **Connect a company page you administer** on the Accounts page then lists the
+   pages where you hold the ADMINISTRATOR role and posts as the organization.
+   Development Tier is enough for pages you administer.
+
 LinkedIn issues refresh tokens only to approved Marketing Developer Platform
 partners, so a self-created app gets a 60-day access token and nothing to renew
 it with. Posts keep going out until that token expires; after that the account
