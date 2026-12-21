@@ -58,12 +58,14 @@ export function buildAgentPrompt(
 			`   ${origin}${cb.path}`
 		])
 	];
-	// The Page connect lives under the dialog's LinkedIn Page tab, inside the
-	// credentials step, so the org prompt sends the agent there rather than to
-	// the plain platform pick.
+	// The connect fields live inside the credentials step, and the Page tab
+	// lives inside that step, so both LinkedIn prompts send the agent through
+	// the step; only the org one adds the tab switch.
 	const actionLine =
-		id === 'linkedin' && target === 'organization'
-			? `pick ${name}, open "Enter the app's credentials" and switch to the "LinkedIn Page" tab`
+		id === 'linkedin'
+			? `pick ${name}, open "Enter the app's credentials"${
+					target === 'organization' ? ' and switch to the "LinkedIn Page" tab' : ''
+				}`
 			: `pick ${name}`;
 	const lines = [
 		`Set up ${article} ${name} developer app for my self-hosted ${instanceName} instance, so it can post to my ${name} account.`,

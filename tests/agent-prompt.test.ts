@@ -38,14 +38,18 @@ describe('agent prompt', () => {
 		expect(prompt).toContain('Set up an X developer app');
 		// The LinkedIn dialog's tabs name the app, so its fields read plainly and
 		// the agent is sent to the matching tab: the profile tab collects the
-		// member pair, the Page tab the second app's pair.
+		// member pair, the Page tab the second app's pair. Both prompts send the
+		// agent through the credentials step first — the fields are collapsed
+		// until it is opened.
 		const member = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
 		expect(member).toContain('- Client ID');
 		expect(member).toContain('Community Management API');
+		expect(member).toContain('open "Enter the app\'s credentials"');
 		expect(member).not.toContain('"LinkedIn Page" tab');
 		const org = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend', 'organization');
 		expect(org).toContain('- Client ID');
 		expect(org).not.toContain('- Org client ID');
+		expect(org).toContain('open "Enter the app\'s credentials"');
 		expect(org).toContain('switch to the "LinkedIn Page" tab');
 		// Both prompts name the second app's own callback: registering only the
 		// member URI on it makes the Page authorize hit a redirect mismatch.
