@@ -34,6 +34,7 @@ describe('connect routes', () => {
 		INSTAGRAM_APP_SECRET: 'ig-secret',
 		FACEBOOK_APP_ID: 'fb-app',
 		FACEBOOK_APP_SECRET: 'fb-secret',
+		FACEBOOK_LOGIN_CONFIG_ID: 'fb-config',
 		YOUTUBE_CLIENT_ID: 'yt-client',
 		YOUTUBE_CLIENT_SECRET: 'yt-secret',
 		X_CLIENT_ID: 'x-client',

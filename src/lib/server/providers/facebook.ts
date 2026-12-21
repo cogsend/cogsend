@@ -66,7 +66,12 @@ function facebookCallbackUri(appUrl: string): string {
 	return `${appUrl.replace(/\/+$/, '')}/api/connections/facebook/callback`;
 }
 
-export function facebookAuthorizeUrl(appId: string, appUrl: string, state: string): string {
+export function facebookAuthorizeUrl(
+	appId: string,
+	appUrl: string,
+	state: string,
+	configId?: string | null
+): string {
 	const params = new URLSearchParams({
 		client_id: appId,
 		redirect_uri: facebookCallbackUri(appUrl),
@@ -74,6 +79,9 @@ export function facebookAuthorizeUrl(appId: string, appUrl: string, state: strin
 		scope: FACEBOOK_SCOPES.join(','),
 		response_type: 'code'
 	});
+	// Facebook Login for Business apps ignore the scope parameter unless the
+	// dialog names the configuration whose permissions should be requested.
+	if (configId) params.set('config_id', configId);
 	return `${OAUTH_DIALOG_BASE}?${params.toString()}`;
 }
 

@@ -35,7 +35,12 @@ export const POST: RequestHandler = async ({ locals, cookies }) => {
 			createdAt: new Date()
 		});
 		return ok({
-			authorizeUrl: facebookAuthorizeUrl(appId, locals.env.APP_URL, bound)
+			authorizeUrl: facebookAuthorizeUrl(
+				appId,
+				locals.env.APP_URL,
+				bound,
+				credentials?.values.FACEBOOK_LOGIN_CONFIG_ID ?? locals.env.FACEBOOK_LOGIN_CONFIG_ID
+			)
 		});
 	} catch (err) {
 		return handleError(err);

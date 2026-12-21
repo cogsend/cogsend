@@ -34,6 +34,7 @@ const envSchema = z.object({
 	INSTAGRAM_APP_SECRET: z.string().min(1).optional(),
 	FACEBOOK_APP_ID: z.string().min(1).optional(),
 	FACEBOOK_APP_SECRET: z.string().min(1).optional(),
+	FACEBOOK_LOGIN_CONFIG_ID: z.string().min(1).optional(),
 	YOUTUBE_CLIENT_ID: z.string().min(1).optional(),
 	YOUTUBE_CLIENT_SECRET: z.string().min(1).optional(),
 	X_CLIENT_ID: z.string().min(1).optional(),

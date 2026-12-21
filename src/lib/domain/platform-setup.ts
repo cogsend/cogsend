@@ -74,6 +74,10 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 	},
 	facebook: {
 		secrets: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+		// Apps with Facebook Login for Business only grant the permissions of the
+		// configuration named here; without it the dialog silently drops the
+		// requested scopes and issues a basic-profile token.
+		optionalSecrets: ['FACEBOOK_LOGIN_CONFIG_ID'],
 		callbackPath: '/api/connections/facebook/callback',
 		consoleUrl: 'https://developers.facebook.com/apps/',
 		consoleName: 'Meta for Developers',
