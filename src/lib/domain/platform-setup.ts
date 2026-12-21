@@ -20,6 +20,11 @@ export type PlatformSetup = {
 	optionalSecrets?: readonly string[];
 	/** Callback path to register with the provider; the origin is the deployment's. */
 	callbackPath: string;
+	/** Further redirect URIs the deployment must register, each with the name the
+	 *  setup text gives the app it belongs to. LinkedIn's company-page flow runs
+	 *  on a second app whose callback path differs, so registering only
+	 *  `callbackPath` on that app guarantees a redirect mismatch. */
+	additionalCallbacks?: readonly { path: string; label: string }[];
 	/** Where the app is created, linked from the dialog so nobody has to guess
 	 * which of a provider's several consoles is the right one. */
 	consoleUrl: string;
@@ -39,11 +44,24 @@ export type PlatformSetup = {
 	note?: string;
 };
 
+/**
+ * The callback the LinkedIn company-page flow lands on. It belongs to a second
+ * app (the one whose only product is the Community Management API), so the
+ * operator registers it beside the member callback. The provider imports this
+ * constant to build the org authorize URL, so the registered URI and the one
+ * the flow requests can never drift.
+ */
+export const LINKEDIN_ORG_CALLBACK_PATH = '/api/connections/linkedin/org/callback';
+
 export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 	linkedin: {
 		secrets: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
 		optionalSecrets: ['LINKEDIN_ORG_CLIENT_ID', 'LINKEDIN_ORG_CLIENT_SECRET'],
 		callbackPath: '/api/connections/linkedin/callback',
+		// The company-page app authorizes on its own callback, so the operator
+		// registers it beside the member callback. The provider imports this same
+		// constant to build the org authorize URL, so the two cannot drift.
+		additionalCallbacks: [{ path: LINKEDIN_ORG_CALLBACK_PATH, label: 'the company-page app' }],
 		consoleUrl: 'https://www.linkedin.com/developers/apps',
 		consoleName: 'LinkedIn Developer Portal',
 		consoleRequirement:

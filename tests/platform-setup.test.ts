@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+	LINKEDIN_ORG_CALLBACK_PATH,
 	PLATFORM_SETUP,
 	PLATFORM_SECRET_NAMES,
 	SETUP_GUIDE_URL,
@@ -79,6 +80,14 @@ describe('platform setup data', () => {
 			expect(uri.startsWith('https://social.example/api/connections/')).toBe(true);
 			const path = new URL(uri).pathname;
 			expect(existsSync(`src/routes${path}/+server.ts`)).toBe(true);
+			// A second flow on its own app (LinkedIn company pages) needs its own
+			// registered URI: it must point at a real route, and — for LinkedIn —
+			// reuse the one constant the provider builds the org authorize URL
+			// from, so the URI the operator registers and the one requested match.
+			for (const cb of PLATFORM_SETUP[id].additionalCallbacks ?? []) {
+				expect(existsSync(`src/routes${cb.path}/+server.ts`)).toBe(true);
+				if (id === 'linkedin') expect(cb.path).toBe(LINKEDIN_ORG_CALLBACK_PATH);
+			}
 		}
 		// A trailing slash (or two) must not produce a doubled slash, because the
 		// provider compares the registered URI character by character.

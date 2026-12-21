@@ -35,14 +35,24 @@ export function buildAgentPrompt(
 	const article = /^(?:[aeiou]|x$)/i.test(name) ? 'an' : 'a';
 	// The note is written for whoever sets Worker secrets; the agent fills a form.
 	const note = setup.note?.replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, (secret) => secretLabel(secret));
+	// A platform whose second flow lives on its own app (LinkedIn's company
+	// pages) needs that app's redirect URI named too, or the agent registers
+	// only the member one and the org authorize hits a redirect mismatch.
+	const redirectLines = [
+		`3. In ${setup.redirectField}, add exactly this redirect URI, character for character:`,
+		`   ${callbackUri(id, origin)}`,
+		...(setup.additionalCallbacks ?? []).flatMap((cb) => [
+			`   For ${cb.label}, the second app, add this redirect URI instead:`,
+			`   ${origin}${cb.path}`
+		])
+	];
 	const lines = [
 		`Set up ${article} ${name} developer app for my self-hosted ${instanceName} instance, so it can post to my ${name} account.`,
 		'',
 		'Steps:',
 		`1. Open ${setup.consoleUrl} (${setup.consoleName}).`,
 		`2. ${setup.consoleRequirement}`,
-		`3. In ${setup.redirectField}, add exactly this redirect URI, character for character:`,
-		`   ${callbackUri(id, origin)}`,
+		...redirectLines,
 		`4. Open ${origin}/accounts in a new tab, choose "Connect account", pick ${name}, and type the app's credentials into these fields there:`,
 		fields,
 		'   Then press "Save and connect", and stop there: approving the connection on the next page is mine to do.',

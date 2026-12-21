@@ -1243,6 +1243,7 @@
 					{@const missing = missingSecrets(setupPanel, secretPresence)}
 					{@const alreadySet = secretNames.filter((name) => secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
+					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
 					{@const savedHere = credentialSources[setupPanel] === 'app'}
 					{@const agentPrompt = buildAgentPrompt(
@@ -1311,6 +1312,26 @@
 										>
 										<CopyButton value={redirectUri} ariaLabel="Copy the redirect URI" />
 									</div>
+									{#if setup.additionalCallbacks?.length}
+										<p class="pt-1">
+											Your second app ({setup.additionalCallbacks[0].label}) uses its own redirect
+											URI — register this one on that app:
+										</p>
+										{#each setup.additionalCallbacks as cb (cb.path)}
+											<div
+												class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
+											>
+												<code
+													class="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] whitespace-nowrap text-stone-900 select-all"
+													data-testid="setup-callback-uri-extra">{origin}{cb.path}</code
+												>
+												<CopyButton
+													value={`${origin}${cb.path}`}
+													ariaLabel={`Copy the redirect URI for ${cb.label}`}
+												/>
+											</div>
+										{/each}
+									{/if}
 									<p class="pt-1">
 										Or let a browser agent such as Claude in Chrome do it: copy this prompt and
 										paste it into the agent. It stops whenever a step needs you.

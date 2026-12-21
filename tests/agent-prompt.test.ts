@@ -40,5 +40,8 @@ describe('agent prompt', () => {
 		const linkedinPrompt = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
 		expect(linkedinPrompt).toContain('Org client ID (optional)');
 		expect(linkedinPrompt).toContain('Community Management API');
+		// The company-page app's own callback must be named too: registering only
+		// the member URI on it makes the org authorize hit a redirect mismatch.
+		expect(linkedinPrompt).toContain('https://a.example/api/connections/linkedin/org/callback');
 	});
 });

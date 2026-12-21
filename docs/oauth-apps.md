@@ -53,8 +53,10 @@ The dialog's first step has **Copy the agent prompt**: instructions for a browse
 
 5. To post to company pages as well, create a second app whose only product is
    the **Community Management API**. LinkedIn requires that product to be alone
-   on its app, so it cannot share one with the app above. Add the same redirect
-   URI to that app, then set its pair:
+   on its app, so it cannot share one with the app above. Company-page posting
+   authorizes on its own callback, so register
+   `{APP_URL}/api/connections/linkedin/org/callback` on that app — a different
+   path from the member app's — then set its pair:
 
    ```sh
    npm run secrets:put LINKEDIN_ORG_CLIENT_ID LINKEDIN_ORG_CLIENT_SECRET

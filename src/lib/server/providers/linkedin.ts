@@ -31,6 +31,7 @@ import {
 	videoValidation
 } from './video';
 import { LINKEDIN_MAX_IMAGE_BYTES, LINKEDIN_MAX_IMAGES } from '#lib/domain/media-limits.js';
+import { LINKEDIN_ORG_CALLBACK_PATH } from '#lib/domain/platform-setup.js';
 import { providerFetch } from './timed-fetch';
 
 export const LINKEDIN_MAX_CHARS = 3000;
@@ -52,7 +53,9 @@ export const LINKEDIN_ORG_SCOPES = [
 	'w_organization_social',
 	'rw_organization_admin'
 ] as const;
-export const LINKEDIN_ORG_CALLBACK_PATH = '/api/connections/linkedin/org/callback';
+// Sourced from the domain so the org authorize URL and the redirect URI the
+// setup text tells the operator to register are literally the same constant.
+export { LINKEDIN_ORG_CALLBACK_PATH };
 
 function authorUrn(creds: ConnectionCredentials, meta?: ConnectionMeta): string {
 	const organization = meta?.organizationUrn;
