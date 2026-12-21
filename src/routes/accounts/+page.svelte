@@ -1315,8 +1315,6 @@
 								? (setup.optionalSecrets ?? [])
 								: setup.secrets
 							: secretNames}
-					// Step 3 lists every name the platform reads, not the open // tab's: its visibility and content
-					must not change when the // tabs switch, or the dialog resizes mid-switch.
 					{@const missing = secretNames.filter((name) => !secretPresence[name])}
 					{@const alreadySet = secretNames.filter((name) => secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
@@ -1333,7 +1331,7 @@
 						setupTab === 'page' ? 'organization' : 'member'
 					)}
 					{#snippet setupContent(panel: OAuthPlatformId)}
-						<div class="min-h-[4.75rem]">
+						<div class={panel === 'linkedin' ? 'min-h-[4.75rem]' : undefined}>
 							<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
 								{#if panel === 'linkedin'}
 									{setupTab === 'page'
