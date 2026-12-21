@@ -151,6 +151,12 @@
 	// active tab carries it, the profile tab the member app, the Page tab the
 	// second app. Other platforms ignore it.
 	let setupTab = $state<'profile' | 'page'>('profile');
+	// Whether the credentials step (step 2) stands open. Svelte re-asserts a
+	// bound open attribute on every re-render, so binding it to stored state
+	// snapped the step shut whenever the LinkedIn tabs switched — the popup
+	// jumping the owner reported. This state tracks the panel's own toggles
+	// instead, so a re-render writes back the value the user left it at.
+	let step2Open = $state(false);
 	let handle = $state('');
 	let appPassword = $state('');
 	let telegramBotToken = $state('');
@@ -535,6 +541,7 @@
 		appFormError = null;
 		appFormWarning = null;
 		setupTab = tab;
+		step2Open = credentialSources[platform] === 'app';
 		modalForm = 'none';
 		setupPanel = platform;
 		showConnectDialog = true;
@@ -1326,7 +1333,7 @@
 						setupTab === 'page' ? 'organization' : 'member'
 					)}
 					{#snippet setupContent(panel: OAuthPlatformId)}
-						<div class="min-h-[4.375rem]">
+						<div class="min-h-[4.75rem]">
 							<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
 								{#if panel === 'linkedin'}
 									{setupTab === 'page'
@@ -1448,7 +1455,11 @@
 									</div>
 								</div>
 							</details>
-							<details class="group" open={savedHere}>
+							<details
+								class="group"
+								open={step2Open}
+								ontoggle={(e) => (step2Open = e.currentTarget.open)}
+							>
 								<summary
 									data-testid="setup-step-2"
 									class="flex cursor-pointer list-none items-center gap-2.5 p-3 text-xs font-bold text-stone-900 hover:bg-stone-50 [&::-webkit-details-marker]:hidden"
