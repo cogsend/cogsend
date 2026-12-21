@@ -1329,7 +1329,7 @@
 						</h3>
 						<p class="text-xs font-medium text-stone-500">
 							{#if panel === 'linkedin' && setupTab === 'page'}
-								{#if (setup.optionalSecrets ?? []).every((name) => envSecretPresence[name])}
+								{#if tabSecrets.every((name) => envSecretPresence[name])}
 									Set with Worker secrets on this instance. Remove them there to use credentials
 									entered here.
 								{:else if orgPairReady()}
@@ -1345,6 +1345,9 @@
 								Saved on this instance{savedClientIds[panel]
 									? ` (client ID ending ${savedClientIds[panel]})`
 									: ''}. Enter new ones to replace them, or remove them.
+							{:else if configured[panel]}
+								One credential comes from Worker secrets and one is saved here. Enter both in one
+								place so one source wins.
 							{:else}
 								{platformName(panel)} needs an app of your own. Create it, then enter its credentials
 								here.
@@ -1526,7 +1529,7 @@
 											<button
 												type="button"
 												disabled={appFormBusy}
-												onclick={() => removeAppCredentials(panel!)}
+												onclick={() => removeAppCredentials(panel)}
 												class="text-xs font-bold text-stone-500 underline-offset-2 hover:text-red-700 hover:underline"
 												>Remove</button
 											>
