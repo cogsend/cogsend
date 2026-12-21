@@ -539,6 +539,16 @@
 		appFormWarning = null;
 	}
 
+	// Arrow keys move between the two tabs and focus the new one, as the
+	// settings tablist does.
+	function linkedinTabKey(event: KeyboardEvent) {
+		const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+		if (!step) return;
+		event.preventDefault();
+		switchSetupTab(setupTab === 'profile' ? 'page' : 'profile');
+		document.getElementById(`linkedin-tab-${setupTab}`)?.focus();
+	}
+
 	function connectLinkedIn(target: 'profile' | 'page') {
 		void connectOAuth('linkedin', target === 'page' ? { target: 'organization' } : {});
 	}
@@ -1302,45 +1312,9 @@
 						page.data.appName ?? 'CogSend',
 						setupTab === 'page' ? 'organization' : 'member'
 					)}
-					<div class="space-y-4" data-testid="platform-setup-panel">
-						<button
-							type="button"
-							onclick={backToPlatforms}
-							class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
-							>← All platforms</button
-						>
-						{#if setupPanel === 'linkedin'}
-							<div
-								class="flex gap-1 rounded-full border border-stone-200/80 bg-stone-50 p-1"
-								role="tablist"
-								aria-label="LinkedIn app"
-							>
-								<button
-									type="button"
-									role="tab"
-									aria-selected={setupTab === 'profile'}
-									onclick={() => switchSetupTab('profile')}
-									class="flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition-colors {setupTab ===
-									'profile'
-										? 'bg-stone-900 text-white'
-										: 'text-stone-500 hover:text-stone-900'}"
-									data-testid="linkedin-tab-profile">LinkedIn Profile</button
-								>
-								<button
-									type="button"
-									role="tab"
-									aria-selected={setupTab === 'page'}
-									onclick={() => switchSetupTab('page')}
-									class="flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition-colors {setupTab ===
-									'page'
-										? 'bg-stone-900 text-white'
-										: 'text-stone-500 hover:text-stone-900'}"
-									data-testid="linkedin-tab-page">LinkedIn Page</button
-								>
-							</div>
-						{/if}
+					{#snippet setupContent(panel: OAuthPlatformId)}
 						<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
-							{#if setupPanel === 'linkedin'}
+							{#if panel === 'linkedin'}
 								{setupTab === 'page'
 									? orgPairReady()
 										? 'LinkedIn Page app credentials'
@@ -1350,25 +1324,25 @@
 										: "LinkedIn isn't enabled yet"}
 							{:else}
 								{savedHere
-									? `${platformName(setupPanel)} app credentials`
-									: `${platformName(setupPanel)} isn't enabled yet`}
+									? `${platformName(panel)} app credentials`
+									: `${platformName(panel)} isn't enabled yet`}
 							{/if}
 						</h3>
 						<p class="text-xs font-medium text-stone-500">
-							{#if setupPanel === 'linkedin' && setupTab === 'page'}
+							{#if panel === 'linkedin' && setupTab === 'page'}
 								{orgPairReady()
 									? 'The LinkedIn Page app credentials are set. Enter new ones to replace them.'
 									: 'LinkedIn Page posting runs on a second app whose only product is the Community Management API. Create it, then enter its credentials here.'}
 							{:else if savedHere}
-								Saved on this instance{savedClientIds[setupPanel]
-									? ` (client ID ending ${savedClientIds[setupPanel]})`
+								Saved on this instance{savedClientIds[panel]
+									? ` (client ID ending ${savedClientIds[panel]})`
 									: ''}. Enter new ones to replace them, or remove them.
 							{:else}
-								{platformName(setupPanel)} needs an app of your own. Create it, then enter its credentials
+								{platformName(panel)} needs an app of your own. Create it, then enter its credentials
 								here.
 							{/if}
 						</p>
-						{#if setupPanel === 'linkedin' && setupTab === 'profile' && configured.linkedin}
+						{#if panel === 'linkedin' && setupTab === 'profile' && configured.linkedin}
 							<div
 								class="flex items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5"
 							>
@@ -1383,7 +1357,7 @@
 								>
 							</div>
 						{/if}
-						{#if setupPanel === 'linkedin' && setupTab === 'page' && orgPairReady()}
+						{#if panel === 'linkedin' && setupTab === 'page' && orgPairReady()}
 							<div
 								class="flex items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5"
 							>
@@ -1399,7 +1373,7 @@
 							</div>
 						{/if}
 						{#if buttonInstall && !savedHere}
-							{@render zernioCallout(setupPanel)}
+							{@render zernioCallout(panel)}
 						{/if}
 						<div
 							class="divide-y divide-stone-200/80 overflow-hidden rounded-xl border border-stone-200/80"
@@ -1465,7 +1439,7 @@
 										class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
 									>
 										<span class="min-w-0 flex-1 truncate text-[11px] font-bold text-stone-900"
-											>Agent prompt for {platformName(setupPanel)}</span
+											>Agent prompt for {platformName(panel)}</span
 										>
 										<CopyButton value={agentPrompt} ariaLabel="Copy the agent prompt" />
 									</div>
@@ -1488,11 +1462,11 @@
 								<form
 									class="space-y-2 px-3 pb-3"
 									data-testid="setup-app-form"
-									onsubmit={(e) => saveAppCredentials(setupPanel!, e)}
+									onsubmit={(e) => saveAppCredentials(panel!, e)}
 								>
 									{#each tabSecrets as secret (secret)}
 										{@const optional = setup.optionalSecrets?.includes(secret)}
-										{@const linkedin = setupPanel === 'linkedin'}
+										{@const linkedin = panel === 'linkedin'}
 										<label class="block">
 											<span class="text-[11px] font-bold text-stone-600"
 												>{secretLabel(secret)}{optional && !linkedin ? ' (optional)' : ''}</span
@@ -1529,7 +1503,7 @@
 											<button
 												type="button"
 												disabled={appFormBusy}
-												onclick={() => removeAppCredentials(setupPanel!)}
+												onclick={() => removeAppCredentials(panel!)}
 												class="text-xs font-bold text-stone-500 underline-offset-2 hover:text-red-700 hover:underline"
 												>Remove</button
 											>
@@ -1596,14 +1570,74 @@
 							<p class="text-xs font-medium text-stone-500">{setup.note}</p>
 						{/if}
 						<a
-							href={setupGuideUrl(setupPanel)}
+							href={setupGuideUrl(panel)}
 							target="_blank"
 							rel="noreferrer"
 							class="inline-block text-[13px] font-bold text-stone-900 underline"
-							>Full {platformName(setupPanel)} steps</a
+							>Full {platformName(panel)} steps</a
 						>
 						{#if !buttonInstall || savedHere}
-							{@render zernioCallout(setupPanel)}
+							{@render zernioCallout(panel)}
+						{/if}
+					{/snippet}
+					<div class="space-y-4" data-testid="platform-setup-panel">
+						<button
+							type="button"
+							onclick={backToPlatforms}
+							class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
+							>← All platforms</button
+						>
+						{#if setupPanel === 'linkedin'}
+							<div
+								role="tablist"
+								aria-label="LinkedIn app"
+								class="grid grid-cols-2 gap-1 rounded-full bg-stone-100 p-1 sm:inline-grid"
+							>
+								<button
+									type="button"
+									role="tab"
+									id="linkedin-tab-profile"
+									aria-selected={setupTab === 'profile'}
+									aria-controls="linkedin-tabpanel"
+									tabindex={setupTab === 'profile' ? 0 : -1}
+									onclick={() => switchSetupTab('profile')}
+									onkeydown={linkedinTabKey}
+									class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
+									'profile'
+										? 'bg-white text-stone-900 shadow-sm'
+										: 'text-stone-500 hover:text-stone-900'}"
+									data-testid="linkedin-tab-profile">LinkedIn Profile</button
+								>
+								<button
+									type="button"
+									role="tab"
+									id="linkedin-tab-page"
+									aria-selected={setupTab === 'page'}
+									aria-controls="linkedin-tabpanel"
+									tabindex={setupTab === 'page' ? 0 : -1}
+									onclick={() => switchSetupTab('page')}
+									onkeydown={linkedinTabKey}
+									class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
+									'page'
+										? 'bg-white text-stone-900 shadow-sm'
+										: 'text-stone-500 hover:text-stone-900'}"
+									data-testid="linkedin-tab-page">LinkedIn Page</button
+								>
+							</div>
+						{/if}
+						{#if setupPanel === 'linkedin'}
+							<div
+								role="tabpanel"
+								id="linkedin-tabpanel"
+								aria-labelledby={setupTab === 'profile'
+									? 'linkedin-tab-profile'
+									: 'linkedin-tab-page'}
+								class="space-y-4"
+							>
+								{@render setupContent(setupPanel)}
+							</div>
+						{:else}
+							{@render setupContent(setupPanel)}
 						{/if}
 					</div>
 				{/key}
