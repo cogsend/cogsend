@@ -152,7 +152,7 @@ export async function resolveOptionalSecretValues(
 export type PlatformCredentialStatus = {
 	configured: PlatformConfigured;
 	/** Per secret name: whether any source has it. Read from every source rather
-	 *  than the winning one alone, because the LinkedIn org pair resolves
+	 *  than the winning one alone, because the LinkedIn Page pair resolves
 	 *  independently of the member pair that picks the winner. */
 	secrets: Record<string, boolean>;
 	/** Per secret name: whether the Worker secrets specifically hold it. Distinct
@@ -161,9 +161,21 @@ export type PlatformCredentialStatus = {
 	envSecrets: Record<string, boolean>;
 	/** Where each configured platform's credentials come from. */
 	sources: Record<OAuthPlatformId, CredentialSource | null>;
+	/** Whether each pair is complete in the dialog-stored blob, whichever source
+	 *  wins: the accounts dialog's Page tab needs this to show its own stored
+	 *  state and Remove button, which the member-based winner cannot answer. */
+	storedPairs: Record<OAuthPlatformId, PlatformStoredPairs>;
 	/** For credentials saved in the dialog, the client id's last four
 	 *  characters: enough to tell which app is saved, never a secret. */
 	savedClientIds: Record<OAuthPlatformId, string | null>;
+};
+
+export type PlatformStoredPairs = {
+	/** The platform's required pair is complete in the dialog-stored blob. */
+	required: boolean;
+	/** The platform's optional pair is complete in the blob; false for a
+	 *  platform that has none. */
+	optional: boolean;
 };
 
 /** Every platform at once, for the accounts page: one query, no secret values. */
@@ -185,12 +197,18 @@ export async function platformCredentialStatus(
 	const envSecrets: Record<string, boolean> = {};
 	const sources = {} as Record<OAuthPlatformId, CredentialSource | null>;
 	const configured = {} as PlatformConfigured;
+	const storedPairs = {} as Record<OAuthPlatformId, PlatformStoredPairs>;
 	const savedClientIds = {} as Record<OAuthPlatformId, string | null>;
 	for (const id of PLATFORM_IDS) {
 		const fromEnv = envValues(env, id);
 		const fromApp = await decryptStored(id, stored.get(platformAppSettingKey(id)), env);
 		const winner = resolve(id, fromEnv, fromApp);
 		sources[id] = winner?.source ?? null;
+		const optionalNames = PLATFORM_SETUP[id].optionalSecrets ?? [];
+		storedPairs[id] = {
+			required: PLATFORM_SETUP[id].secrets.every((name) => Boolean(fromApp[name])),
+			optional: optionalNames.length > 0 && optionalNames.every((name) => Boolean(fromApp[name]))
+		};
 		const savedId = fromApp[PLATFORM_SETUP[id].secrets[0]];
 		savedClientIds[id] = savedId ? savedId.slice(-4) : null;
 		for (const name of platformSecretNames(id)) {
@@ -199,7 +217,7 @@ export async function platformCredentialStatus(
 		}
 		configured[id] = platformConfigured(id, secrets);
 	}
-	return { configured, secrets, envSecrets, sources, savedClientIds };
+	return { configured, secrets, envSecrets, sources, storedPairs, savedClientIds };
 }
 
 /** True when Worker secrets already configure the platform, which the dialog's

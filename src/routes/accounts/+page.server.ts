@@ -47,6 +47,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				youtube: null,
 				x: null
 			},
+			storedPairs: {
+				linkedin: { required: false, optional: false },
+				threads: { required: false, optional: false },
+				instagram: { required: false, optional: false },
+				facebook: { required: false, optional: false },
+				youtube: { required: false, optional: false },
+				x: { required: false, optional: false }
+			},
 			appUrl: locals.env.APP_URL,
 			install,
 			connectError,

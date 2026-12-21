@@ -136,6 +136,38 @@ describe('OAuth app credentials stored in the app', () => {
 		expect(status.envSecrets.THREADS_APP_ID).toBe(false);
 	});
 
+	it('reports whether each pair is stored in the dialog blob', async () => {
+		// storedPairs answers "is the pair complete in the blob", not "does any
+		// source have it": Worker secrets never make a pair look stored, and a
+		// platform without an optional pair never reports one.
+		const nothing = await platformCredentialStatus(db, TEST_ENV);
+		expect(nothing.storedPairs.linkedin).toEqual({ required: false, optional: false });
+		expect(nothing.storedPairs.threads).toEqual({ required: false, optional: false });
+
+		// The Page pair saves alone: an instance that only posts to LinkedIn
+		// Pages never sets the member pair.
+		await call(appPUT, {
+			platform: 'linkedin',
+			body: {
+				LINKEDIN_PAGE_CLIENT_ID: 'page-id',
+				LINKEDIN_PAGE_CLIENT_SECRET: 'page-secret'
+			}
+		});
+		const pageStored = await platformCredentialStatus(db, {
+			...TEST_ENV,
+			LINKEDIN_CLIENT_ID: 'env-id',
+			LINKEDIN_CLIENT_SECRET: 'env-secret'
+		});
+		expect(pageStored.storedPairs.linkedin).toEqual({ required: false, optional: true });
+
+		await call(appPUT, {
+			platform: 'linkedin',
+			body: { LINKEDIN_CLIENT_ID: 'mem-id', LINKEDIN_CLIENT_SECRET: 'mem-secret' }
+		});
+		const both = await platformCredentialStatus(db, TEST_ENV);
+		expect(both.storedPairs.linkedin).toEqual({ required: true, optional: true });
+	});
+
 	it('requires every required value and ignores names the platform does not read', async () => {
 		const missing = await call(appPUT, {
 			platform: 'linkedin',

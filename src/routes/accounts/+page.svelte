@@ -133,6 +133,13 @@
 			x: null
 		}
 	);
+	// Whether each pair is complete in the dialog-stored blob, whichever source
+	// wins: the Page tab shows its own stored state and Remove from this, not
+	// from the member-based winner.
+	// svelte-ignore state_referenced_locally
+	let storedPairs = $state<Record<OAuthPlatformId, { required: boolean; optional: boolean }>>(
+		data.storedPairs
+	);
 	let appForm = $state<Record<string, string>>({});
 	let appFormBusy = $state(false);
 	let appFormError = $state<string | null>(null);
@@ -555,12 +562,14 @@
 		secrets?: Record<string, boolean>;
 		envSecrets?: Record<string, boolean>;
 		sources?: typeof credentialSources;
+		storedPairs?: typeof storedPairs;
 		savedClientIds?: typeof savedClientIds;
 	}) {
 		if (payload.configured) configured = payload.configured;
 		if (payload.secrets) secretPresence = payload.secrets;
 		if (payload.envSecrets) envSecretPresence = payload.envSecrets;
 		if (payload.sources) credentialSources = payload.sources;
+		if (payload.storedPairs) storedPairs = payload.storedPairs;
 		if (payload.savedClientIds) savedClientIds = payload.savedClientIds;
 	}
 
@@ -1305,6 +1314,9 @@
 					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
 					{@const savedHere = credentialSources[setupPanel] === 'app'}
+					{@const pagePairStored = storedPairs[setupPanel]?.optional === true}
+					{@const showRemove =
+						setupPanel === 'linkedin' && setupTab === 'page' ? pagePairStored : savedHere}
 					{@const agentPrompt = buildAgentPrompt(
 						setupPanel,
 						appUrl || page.url.origin,
@@ -1332,11 +1344,14 @@
 								{#if tabSecrets.every((name) => envSecretPresence[name])}
 									Set with Worker secrets on this instance. Remove them there to use credentials
 									entered here.
+								{:else if pagePairStored}
+									Saved on this instance. Enter new ones to replace them, or remove them.
 								{:else if orgPairReady()}
-									Saved on this instance. Enter new ones to replace them.
+									One credential comes from Worker secrets and one is saved here. Enter both in one
+									place so one source wins.
 								{:else}
-									LinkedIn Page posting runs on a second app whose only product is the Community
-									Management API. Create it, then enter its credentials here.
+									LinkedIn Page needs an app of your own. Create it, then enter its credentials
+									here.
 								{/if}
 							{:else if credentialSources[panel] === 'env'}
 								Set with Worker secrets on this instance. Remove them there to use credentials
@@ -1528,7 +1543,7 @@
 											class="rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800 disabled:opacity-50"
 											>{appFormBusy ? 'Saving…' : 'Save and connect'}</button
 										>
-										{#if savedHere}
+										{#if showRemove}
 											<button
 												type="button"
 												disabled={appFormBusy}

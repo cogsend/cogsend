@@ -22,7 +22,7 @@ export async function listConnections(db: AppDb, env: AppEnv, userId: string) {
 		.from(connections)
 		.where(and(eq(connections.userId, userId), ne(connections.status, 'disconnected')))
 		.orderBy(desc(connections.createdAt));
-	const { configured, secrets, envSecrets, sources, savedClientIds } =
+	const { configured, secrets, envSecrets, sources, storedPairs, savedClientIds } =
 		await platformCredentialStatus(db, env);
 	return {
 		connections: rows.map(serializeConnection),
@@ -30,6 +30,7 @@ export async function listConnections(db: AppDb, env: AppEnv, userId: string) {
 		secrets,
 		envSecrets,
 		sources,
+		storedPairs,
 		savedClientIds,
 		appUrl: env.APP_URL
 	};
