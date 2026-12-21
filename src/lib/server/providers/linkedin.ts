@@ -879,12 +879,13 @@ export async function linkedinExchangeOrgCode(
 		appUrl: string;
 	},
 	fetchImpl: FetchLike = providerFetch
-): Promise<
-	Pick<
-		ConnectionCredentials,
-		'accessToken' | 'refreshToken' | 'expiresAt' | 'tokenType' | 'scopes'
-	>
-> {
+): Promise<{
+	accessToken: string;
+	refreshToken?: string;
+	expiresAt?: number;
+	tokenType?: string;
+	scopes?: string[];
+}> {
 	const redirect = `${args.appUrl.replace(/\/$/, '')}${LINKEDIN_ORG_CALLBACK_PATH}`;
 	const body = new URLSearchParams({
 		grant_type: 'authorization_code',
@@ -955,9 +956,12 @@ export async function linkedinOrganizations(
 		let name = 'LinkedIn organization';
 		let vanityName: string | undefined;
 		try {
-			const profile = await fetchImpl(`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`, {
-				headers: restHeaders(token)
-			});
+			const profile = await fetchImpl(
+				`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`,
+				{
+					headers: restHeaders(token)
+				}
+			);
 			if (profile.ok) {
 				const org = (await profile.json()) as { localizedName?: string; vanityName?: string };
 				if (org.localizedName) name = org.localizedName;
@@ -969,4 +973,26 @@ export async function linkedinOrganizations(
 		organizations.push({ id, name, ...(vanityName ? { vanityName } : {}), authorUrn: urn });
 	}
 	return organizations;
+}
+
+/**
+ * Page-posting verify: the org token carries no identity scopes, so the
+ * member userinfo call would 403. The page's own profile is the proof the
+ * token still reaches the organization.
+ */
+export async function linkedinVerifyOrganization(
+	token: string,
+	organizationId: string,
+	fetchImpl: FetchLike = providerFetch
+): Promise<{ name?: string; vanityName?: string }> {
+	const res = await fetchImpl(
+		`https://api.linkedin.com/rest/organizations/${encodeURIComponent(organizationId)}`,
+		{ headers: restHeaders(token) }
+	);
+	if (!res.ok)
+		throw Object.assign(new Error(`LinkedIn organization verify failed (${res.status})`), {
+			status: res.status
+		});
+	const org = (await res.json()) as { localizedName?: string; vanityName?: string };
+	return { name: org.localizedName, vanityName: org.vanityName };
 }

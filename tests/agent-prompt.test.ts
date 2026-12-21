@@ -36,8 +36,9 @@ describe('agent prompt', () => {
 		expect(prompt).toContain('Client secret (optional)');
 		expect(prompt).toContain('pay-per-use API credits');
 		expect(prompt).toContain('Set up an X developer app');
-		expect(buildAgentPrompt('linkedin', 'https://a.example', 'CogSend')).not.toContain(
-			'(optional)'
-		);
+		// LinkedIn's org-app pair is optional beside the required member pair.
+		const linkedinPrompt = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
+		expect(linkedinPrompt).toContain('Org client ID (optional)');
+		expect(linkedinPrompt).toContain('Community Management API');
 	});
 });

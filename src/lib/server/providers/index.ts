@@ -68,6 +68,7 @@ export {
 	linkedinExchangeCode,
 	linkedinExchangeOrgCode,
 	linkedinOrganizations,
+	linkedinVerifyOrganization,
 	LINKEDIN_ORG_SCOPES,
 	LINKEDIN_ORG_CALLBACK_PATH,
 	type LinkedinOrganizationOption,

@@ -34,9 +34,7 @@ describe('linkedin organization authorize', () => {
 		expect(params.get('scope')).toBe(
 			'r_organization_social w_organization_social rw_organization_admin'
 		);
-		expect(params.get('redirect_uri')).toBe(
-			`https://app.test${LINKEDIN_ORG_CALLBACK_PATH}`
-		);
+		expect(params.get('redirect_uri')).toBe(`https://app.test${LINKEDIN_ORG_CALLBACK_PATH}`);
 	});
 
 	it('leaves the member flow on member scopes and the member callback', () => {
@@ -70,9 +68,7 @@ describe('linkedinExchangeOrgCode', () => {
 		expect(creds.scopes).toEqual([...LINKEDIN_ORG_SCOPES]);
 		expect(creds.tokenType).toBe('Bearer');
 		const body = new URLSearchParams(bodies[0]);
-		expect(body.get('redirect_uri')).toBe(
-			`https://app.test${LINKEDIN_ORG_CALLBACK_PATH}`
-		);
+		expect(body.get('redirect_uri')).toBe(`https://app.test${LINKEDIN_ORG_CALLBACK_PATH}`);
 	});
 
 	it('fails loud when LinkedIn returns no token', async () => {
@@ -120,7 +116,9 @@ describe('linkedinOrganizations', () => {
 		const fetchImpl = mockFetch({
 			organizationAcls: () => new Response('nope', { status: 403 })
 		});
-		await expect(linkedinOrganizations('tok', fetchImpl)).rejects.toThrow(/organization lookup failed \(403\)/);
+		await expect(linkedinOrganizations('tok', fetchImpl)).rejects.toThrow(
+			/organization lookup failed \(403\)/
+		);
 	});
 });
 
