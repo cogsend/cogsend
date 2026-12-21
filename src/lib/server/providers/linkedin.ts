@@ -923,7 +923,7 @@ export async function linkedinExchangeOrgCode(
 	const granted = tok.scope ? tok.scope.split(' ') : undefined;
 	if (granted && !granted.includes('w_organization_social'))
 		throw new Error(
-			'The LinkedIn company-page app did not grant the posting scope (w_organization_social). Re-authorize and accept the page permissions.'
+			'The LinkedIn Page app did not grant the posting scope (w_organization_social). Re-authorize and accept the page permissions.'
 		);
 	return {
 		accessToken: tok.access_token,

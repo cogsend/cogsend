@@ -75,7 +75,7 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 				await accountsErrorUrl(
 					appUrl,
 					secret,
-					'No LinkedIn company pages found — CogSend posts only to pages where you hold the ADMINISTRATOR role'
+					'No LinkedIn Pages found — CogSend posts only to pages where you hold the ADMINISTRATOR role'
 				),
 				toAppOrigin(appUrl)
 			);

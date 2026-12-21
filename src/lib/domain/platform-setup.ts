@@ -61,14 +61,14 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 		// The company-page app authorizes on its own callback, so the operator
 		// registers it beside the member callback. The provider imports this same
 		// constant to build the org authorize URL, so the two cannot drift.
-		additionalCallbacks: [{ path: LINKEDIN_ORG_CALLBACK_PATH, label: 'the company-page app' }],
+		additionalCallbacks: [{ path: LINKEDIN_ORG_CALLBACK_PATH, label: 'the LinkedIn Page app' }],
 		consoleUrl: 'https://www.linkedin.com/developers/apps',
 		consoleName: 'LinkedIn Developer Portal',
 		consoleRequirement:
-			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows. To post to company pages too, create a second app whose only product is the Community Management API — LinkedIn requires that product to be alone on its app — and enter its credentials below.',
+			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows. To post to LinkedIn Pages too, create a second app whose only product is the Community Management API — LinkedIn requires that product to be alone on its app — and enter its credentials below.',
 		redirectField: 'the Auth tab → Authorized redirect URLs for your app',
 		docsAnchor: 'linkedin',
-		note: 'Company-page posting runs on the second app: LINKEDIN_ORG_CLIENT_ID and LINKEDIN_ORG_CLIENT_SECRET come from an app whose only product is the Community Management API.'
+		note: 'LinkedIn Page posting runs on the second app: LINKEDIN_ORG_CLIENT_ID and LINKEDIN_ORG_CLIENT_SECRET come from an app whose only product is the Community Management API.'
 	},
 	threads: {
 		secrets: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],

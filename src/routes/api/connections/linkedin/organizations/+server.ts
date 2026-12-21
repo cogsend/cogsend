@@ -66,7 +66,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				)
 			: [];
 		if (!pendingId) return fail('Missing pending selection id', 400);
-		if (organizationIds.length === 0) return fail('Select at least one company page', 400);
+		if (organizationIds.length === 0) return fail('Select at least one LinkedIn Page', 400);
 
 		const pending = await first(
 			locals.db
