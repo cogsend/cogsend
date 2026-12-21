@@ -27,7 +27,10 @@ const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
 const GRAPH_VIDEO_BASE = 'https://graph-video.facebook.com/v21.0';
 const OAUTH_DIALOG_BASE = 'https://www.facebook.com/v21.0/dialog/oauth';
 
+// /me/accounts hides Pages owned by a Meta business portfolio unless the token
+// carries business_management; enforced on every Graph version since v19.
 export const FACEBOOK_SCOPES = [
+	'business_management',
 	'pages_show_list',
 	'pages_read_engagement',
 	'pages_manage_posts'

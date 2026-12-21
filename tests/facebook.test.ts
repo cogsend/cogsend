@@ -41,6 +41,7 @@ describe('Facebook helpers and domain rules', () => {
 		);
 		expect(url.searchParams.get('state')).toBe('st-1');
 		expect(url.searchParams.get('scope')).toContain('pages_manage_posts');
+		expect(url.searchParams.get('scope')).toContain('business_management');
 
 		expect(facebookPostUrl('111', '111_222')).toBe('https://www.facebook.com/111/posts/222');
 		expect(facebookPostUrl('111', '999')).toBe('https://www.facebook.com/111/posts/999');
