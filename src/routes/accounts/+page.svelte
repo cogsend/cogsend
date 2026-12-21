@@ -164,7 +164,7 @@
 	let disconnectBusy = $state(false);
 	let showConnectDialog = $state(false);
 	let modalForm = $state<
-		'none' | 'bluesky' | 'mastodon' | 'telegram' | 'zernio' | 'facebook_pages'
+		'none' | 'bluesky' | 'mastodon' | 'telegram' | 'zernio' | 'facebook_pages' | 'linkedin_orgs'
 	>('none');
 	type FacebookPageChoice = {
 		id: string;
@@ -175,6 +175,14 @@
 	let fbPickPendingId = $state<string | null>(null);
 	let fbPages = $state<FacebookPageChoice[]>([]);
 	let fbSelectedPageIds = $state<string[]>([]);
+	type LinkedinOrgChoice = {
+		id: string;
+		name: string;
+		vanityName: string | null;
+	};
+	let liPickPendingId = $state<string | null>(null);
+	let liOrgs = $state<LinkedinOrgChoice[]>([]);
+	let liSelectedOrgIds = $state<string[]>([]);
 	// Set when the picked platform has no credentials on this deployment: the
 	// dialog shows its setup steps instead of a request that can only fail.
 	let setupPanel = $state<OAuthPlatformId | null>(null);
@@ -537,7 +545,12 @@
 			appForm = {};
 			applyCredentialStatus(payload);
 			setupPanel = null;
-			await connectOAuth(platform, {});
+			// Auto-connect only once the platform's required pair is present: a
+			// LinkedIn save carrying only the org pair has nothing to connect as
+			// a member, and the company-page action is the next step there.
+			const present = (payload.secrets ?? {}) as Record<string, boolean>;
+			const requiredPresent = PLATFORM_SETUP[platform].secrets.every((name) => present[name]);
+			if (requiredPresent) await connectOAuth(platform, {});
 		} catch (e) {
 			appFormError = humanizeError(e instanceof Error ? e.message : 'Failed');
 		} finally {
@@ -791,11 +804,101 @@
 		}
 	}
 
+	async function openLinkedinOrgPicker(pendingId: string) {
+		loading = true;
+		err = null;
+		try {
+			const res = await fetch(
+				`/api/connections/linkedin/organizations?pending=${encodeURIComponent(pendingId)}`
+			);
+			const payload = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				err = humanizeError(payload.error || 'Could not load LinkedIn company pages');
+				return;
+			}
+			const list = Array.isArray(payload.organizations)
+				? (payload.organizations as LinkedinOrgChoice[])
+				: [];
+			if (!list.length) {
+				err = 'No LinkedIn company pages available to connect';
+				return;
+			}
+			liPickPendingId = pendingId;
+			liOrgs = list;
+			liSelectedOrgIds = list.map((o) => o.id);
+			openConnectDialog();
+			modalForm = 'linkedin_orgs';
+		} catch {
+			err = 'Could not load LinkedIn company pages — try connecting again';
+		} finally {
+			loading = false;
+		}
+	}
+
+	function toggleLiOrg(id: string) {
+		if (liSelectedOrgIds.includes(id)) {
+			liSelectedOrgIds = liSelectedOrgIds.filter((x) => x !== id);
+		} else {
+			liSelectedOrgIds = [...liSelectedOrgIds, id];
+		}
+	}
+
+	async function confirmLinkedinOrgs(e: Event) {
+		e.preventDefault();
+		if (!liPickPendingId || !liSelectedOrgIds.length) return;
+		loading = true;
+		dialogErr = null;
+		try {
+			const res = await fetch('/api/connections/linkedin/organizations', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ pendingId: liPickPendingId, organizationIds: liSelectedOrgIds })
+			});
+			const payload = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				dialogErr = humanizeError(payload.error || 'Could not connect selected company pages');
+				return;
+			}
+			const count = Number(payload.connected ?? liSelectedOrgIds.length);
+			liPickPendingId = null;
+			liOrgs = [];
+			liSelectedOrgIds = [];
+			closeConnectDialog();
+			msg = count === 1 ? 'Connected LinkedIn company page' : `Connected ${count} company pages`;
+			await load();
+		} catch {
+			dialogErr = 'Could not connect selected company pages — try again';
+		} finally {
+			loading = false;
+		}
+	}
+
+	// Company-page posting runs on the org app's pair alone: the action stays
+	// reachable while the member pair is missing, because the server resolves
+	// the two pairs independently.
+	function orgPairReady() {
+		return (
+			Boolean(secretPresence.LINKEDIN_ORG_CLIENT_ID) &&
+			Boolean(secretPresence.LINKEDIN_ORG_CLIENT_SECRET)
+		);
+	}
+
+	function connectLinkedInOrgPage() {
+		// Without the org pair the setup panel is the honest answer, not a
+		// request that can only fail.
+		if (!orgPairReady()) {
+			showSetupPanel('linkedin');
+			return;
+		}
+		void connectOAuth('linkedin', { target: 'organization' });
+	}
+
 	onMount(() => {
 		const params = page.url.searchParams;
 		const connected = params.get('connected');
 		const failure = params.get('error');
 		const fbPick = params.get('fb_pick');
+		const liPick = params.get('li_pick');
 		if (connected) msg = `Connected ${platformName(connected)}`;
 		// The server checked the message: one a callback signed, or fixed copy.
 		if (failure) err = humanizeError(data.connectError ?? 'Could not connect that account');
@@ -803,13 +906,16 @@
 		// is a full page load, so a stale `?error=` used to be replayed on every
 		// reload — an old failure sitting above a connection that has since
 		// succeeded, which reads as "still broken" and cannot be dismissed.
-		if (connected || failure || fbPick) {
+		if (connected || failure || fbPick || liPick) {
 			const url = new URL(page.url.href);
 			url.search = '';
 			history.replaceState(history.state, '', url);
 		}
 		if (fbPick) {
 			void openFacebookPagePicker(fbPick);
+		}
+		if (liPick) {
+			void openLinkedinOrgPicker(liPick);
 		}
 	});
 </script>
@@ -1240,6 +1346,9 @@
 								>
 									{#each secretNames as secret (secret)}
 										{@const optional = setup.optionalSecrets?.includes(secret)}
+										{@const orgPairTyped =
+											Boolean(appForm.LINKEDIN_ORG_CLIENT_ID?.trim()) &&
+											Boolean(appForm.LINKEDIN_ORG_CLIENT_SECRET?.trim())}
 										<label class="block">
 											<span class="text-[11px] font-bold text-stone-600"
 												>{secretLabel(secret)}{optional ? ' (optional)' : ''}</span
@@ -1248,7 +1357,7 @@
 												type={secret.endsWith('_ID') ? 'text' : 'password'}
 												autocomplete="off"
 												spellcheck="false"
-												required={!optional}
+												required={!optional && !orgPairTyped}
 												bind:value={appForm[secret]}
 												class="mt-1 w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2 font-mono text-xs text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
 											/>
@@ -1392,6 +1501,16 @@
 								</div>
 							{/if}
 						</button>
+						{#if platform.id === 'linkedin' && (orgPairReady() || !needsSetup('linkedin', configured))}
+							<button
+								type="button"
+								class="justify-self-start rounded-full border border-stone-200/80 bg-white px-4 py-2 text-[12px] font-bold text-stone-700 transition-all hover:border-stone-400 hover:text-stone-900"
+								onclick={() => connectLinkedInOrgPage()}
+								data-testid="linkedin-org-connect"
+							>
+								Connect a company page you administer
+							</button>
+						{/if}
 					{/each}
 				</div>
 				{#if (Object.keys(credentialSources) as OAuthPlatformId[]).some((id) => credentialSources[id] === 'app')}
@@ -1717,6 +1836,55 @@
 							: fbSelectedPageIds.length === 1
 								? 'Connect 1 Page'
 								: `Connect ${fbSelectedPageIds.length} Pages`}
+					</button>
+				</form>
+			{:else if modalForm === 'linkedin_orgs'}
+				<form onsubmit={confirmLinkedinOrgs} class="space-y-3" data-testid="linkedin-org-picker">
+					<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
+						Choose company pages
+					</h3>
+					<p class="text-xs font-medium text-stone-500">
+						Pick which company pages you want to post to from CogSend.
+					</p>
+					<div class="max-h-64 space-y-1.5 overflow-y-auto">
+						{#each liOrgs as o (o.id)}
+							<label
+								class="flex cursor-pointer items-center gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2 text-left transition-colors hover:bg-stone-100"
+							>
+								<input
+									type="checkbox"
+									checked={liSelectedOrgIds.includes(o.id)}
+									onchange={() => toggleLiOrg(o.id)}
+									class="h-4 w-4 rounded border-stone-300 text-stone-900 focus:ring-stone-400"
+								/>
+								<AccountAvatar
+									platform="linkedin"
+									displayName={o.name}
+									handle={o.vanityName ?? o.name}
+									size={32}
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="block truncate text-sm font-bold text-stone-900">{o.name}</span>
+									{#if o.vanityName}
+										<span class="block truncate text-xs text-stone-500">{o.vanityName}</span>
+									{/if}
+								</span>
+							</label>
+						{/each}
+					</div>
+					{#if dialogErr}
+						<p class="text-sm text-red-600" role="alert">{dialogErr}</p>
+					{/if}
+					<button
+						type="submit"
+						disabled={loading || liSelectedOrgIds.length === 0}
+						class="w-full rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white transition-all hover:bg-stone-800 disabled:opacity-50"
+					>
+						{loading
+							? 'Connecting…'
+							: liSelectedOrgIds.length === 1
+								? 'Connect 1 company page'
+								: `Connect ${liSelectedOrgIds.length} company pages`}
 					</button>
 				</form>
 			{:else}
