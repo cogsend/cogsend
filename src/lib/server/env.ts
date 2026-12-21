@@ -163,6 +163,8 @@ export async function envFromPlatform(
 			asString(platformEnv?.INSTAGRAM_APP_SECRET) ?? fallback.INSTAGRAM_APP_SECRET,
 		FACEBOOK_APP_ID: asString(platformEnv?.FACEBOOK_APP_ID) ?? fallback.FACEBOOK_APP_ID,
 		FACEBOOK_APP_SECRET: asString(platformEnv?.FACEBOOK_APP_SECRET) ?? fallback.FACEBOOK_APP_SECRET,
+		FACEBOOK_LOGIN_CONFIG_ID:
+			asString(platformEnv?.FACEBOOK_LOGIN_CONFIG_ID) ?? fallback.FACEBOOK_LOGIN_CONFIG_ID,
 		YOUTUBE_CLIENT_ID: asString(platformEnv?.YOUTUBE_CLIENT_ID) ?? fallback.YOUTUBE_CLIENT_ID,
 		YOUTUBE_CLIENT_SECRET:
 			asString(platformEnv?.YOUTUBE_CLIENT_SECRET) ?? fallback.YOUTUBE_CLIENT_SECRET,
