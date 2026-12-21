@@ -34,6 +34,10 @@ export type PlatformSetup = {
 	 * use case, an app type. The step people skip, and then wonder why the
 	 * client id is missing. */
 	consoleRequirement: string;
+	/** A further paragraph for the console step, rendered after
+	 *  consoleRequirement and carried into the agent prompt. LinkedIn uses it
+	 *  for the rule that the Community Management API must be alone on its app. */
+	extraRequirement?: string;
 	/** The console field that takes the redirect URI, named the way the page
 	 * names it — providers word this differently and the URI is compared
 	 * character by character. */
@@ -65,7 +69,9 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 		consoleUrl: 'https://www.linkedin.com/developers/apps',
 		consoleName: 'LinkedIn Developer Portal',
 		consoleRequirement:
-			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows. To post to LinkedIn Pages too, create a second app whose only product is the Community Management API — LinkedIn requires that product to be alone on its app — and enter its credentials below.',
+			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows.',
+		extraRequirement:
+			'LinkedIn Page posting needs an app with only the Community Management API product. LinkedIn requires that product to be alone in its own app.',
 		redirectField: 'the Auth tab → Authorized redirect URLs for your app',
 		docsAnchor: 'linkedin',
 		note: 'LinkedIn Page posting runs on the second app: LINKEDIN_PAGE_CLIENT_ID and LINKEDIN_PAGE_CLIENT_SECRET come from an app whose only product is the Community Management API.'

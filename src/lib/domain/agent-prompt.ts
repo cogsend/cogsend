@@ -73,6 +73,7 @@ export function buildAgentPrompt(
 		'Steps:',
 		`1. Open ${setup.consoleUrl} (${setup.consoleName}).`,
 		`2. ${setup.consoleRequirement}`,
+		...(setup.extraRequirement ? [`   ${setup.extraRequirement}`] : []),
 		...redirectLines,
 		`4. Open ${origin}/accounts in a new tab, choose "Connect account", ${actionLine}, and type the app's credentials into these fields there:`,
 		fields,

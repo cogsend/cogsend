@@ -44,6 +44,9 @@ describe('agent prompt', () => {
 		const member = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
 		expect(member).toContain('- Client ID');
 		expect(member).toContain('Community Management API');
+		expect(member).toContain(
+			'LinkedIn Page posting needs an app with only the Community Management API product.'
+		);
 		expect(member).toContain('open "Enter the app\'s credentials"');
 		expect(member).not.toContain('"LinkedIn Page" tab');
 		const org = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend', 'organization');
