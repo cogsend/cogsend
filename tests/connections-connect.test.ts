@@ -34,6 +34,7 @@ describe('connect routes', () => {
 		INSTAGRAM_APP_SECRET: 'ig-secret',
 		FACEBOOK_APP_ID: 'fb-app',
 		FACEBOOK_APP_SECRET: 'fb-secret',
+		FACEBOOK_LOGIN_CONFIG_ID: 'fb-config',
 		YOUTUBE_CLIENT_ID: 'yt-client',
 		YOUTUBE_CLIENT_SECRET: 'yt-secret',
 		X_CLIENT_ID: 'x-client',
@@ -288,6 +289,28 @@ describe('connect routes', () => {
 				);
 			}
 		}
+	});
+
+	it('carries the Facebook Login for Business config id into the authorize URL', async () => {
+		const res = await call(facebookPOST);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { authorizeUrl: string };
+		const url = new URL(body.authorizeUrl);
+		expect(url.searchParams.get('client_id')).toBe('fb-app');
+		// The config id is what makes a Login for Business dialog request the
+		// configuration's permissions. The route reads it from the resolved
+		// credential unit alone — env first, then the dialog's stored pair — so a
+		// stray env value cannot bleed into a dialog-saved connection.
+		expect(url.searchParams.get('config_id')).toBe('fb-config');
+
+		// With no config id set the dialog URL simply omits the parameter, and
+		// the connect still succeeds.
+		const bare: Record<string, unknown> = { ...env };
+		delete bare.FACEBOOK_LOGIN_CONFIG_ID;
+		const noConfig = await call(facebookPOST, undefined, { env: bare });
+		expect(noConfig.status).toBe(200);
+		const noConfigBody = (await noConfig.json()) as { authorizeUrl: string };
+		expect(new URL(noConfigBody.authorizeUrl).searchParams.has('config_id')).toBe(false);
 	});
 
 	it('rejects a Mastodon instance the SSRF guard blocks', async () => {

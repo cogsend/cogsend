@@ -27,7 +27,10 @@ const GRAPH_BASE = 'https://graph.facebook.com/v21.0';
 const GRAPH_VIDEO_BASE = 'https://graph-video.facebook.com/v21.0';
 const OAUTH_DIALOG_BASE = 'https://www.facebook.com/v21.0/dialog/oauth';
 
+// /me/accounts hides Pages owned by a Meta business portfolio unless the token
+// carries business_management.
 export const FACEBOOK_SCOPES = [
+	'business_management',
 	'pages_show_list',
 	'pages_read_engagement',
 	'pages_manage_posts'
@@ -63,14 +66,28 @@ function facebookCallbackUri(appUrl: string): string {
 	return `${appUrl.replace(/\/+$/, '')}/api/connections/facebook/callback`;
 }
 
-export function facebookAuthorizeUrl(appId: string, appUrl: string, state: string): string {
+export function facebookAuthorizeUrl(
+	appId: string,
+	appUrl: string,
+	state: string,
+	configId?: string | null
+): string {
 	const params = new URLSearchParams({
 		client_id: appId,
 		redirect_uri: facebookCallbackUri(appUrl),
 		state,
-		scope: FACEBOOK_SCOPES.join(','),
 		response_type: 'code'
 	});
+	// Meta: config_id "has replaced scope (which should not be used)", so a Login
+	// for Business app takes its permissions from the configuration and sending
+	// scope beside config_id can make the dialog reject the request. A classic
+	// app has no configuration and keeps the scope parameter.
+	const trimmedConfigId = configId?.trim();
+	if (trimmedConfigId) {
+		params.set('config_id', trimmedConfigId);
+	} else {
+		params.set('scope', FACEBOOK_SCOPES.join(','));
+	}
 	return `${OAUTH_DIALOG_BASE}?${params.toString()}`;
 }
 

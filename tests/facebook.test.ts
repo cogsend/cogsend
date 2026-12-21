@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { altReaches } from '#lib/domain/alt-text.js';
 import { fromZernioPlatform, toZernioPlatform } from '#lib/domain/zernio.js';
 import { decryptJson, encryptJson } from '#lib/server/crypto.js';
+import { savePlatformCredentials } from '#lib/server/platform-credentials.js';
 import { connections, oauthPending } from '#lib/server/db/schema.js';
 import { createTestAdmin, createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import {
@@ -40,7 +41,25 @@ describe('Facebook helpers and domain rules', () => {
 			'https://app.example.com/api/connections/facebook/callback'
 		);
 		expect(url.searchParams.get('state')).toBe('st-1');
+		// A classic app (no config id) asks for its permissions with scope.
 		expect(url.searchParams.get('scope')).toContain('pages_manage_posts');
+		expect(url.searchParams.get('scope')).toContain('business_management');
+		expect(url.searchParams.has('config_id')).toBe(false);
+		// A Login for Business app names its configuration instead: config_id
+		// replaces scope, and sending both can make the dialog reject the request.
+		const business = new URL(
+			facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', 'cfg-9')
+		);
+		expect(business.searchParams.get('config_id')).toBe('cfg-9');
+		expect(business.searchParams.has('scope')).toBe(false);
+		// A whitespace-only id reads as absent: an empty config_id makes the
+		// dialog fail instead of falling back to the app's own configuration, so
+		// it falls back to the classic scope path.
+		const blank = new URL(
+			facebookAuthorizeUrl('app-123', 'https://app.example.com/', 'st-1', '   ')
+		);
+		expect(blank.searchParams.has('config_id')).toBe(false);
+		expect(blank.searchParams.has('scope')).toBe(true);
 
 		expect(facebookPostUrl('111', '111_222')).toBe('https://www.facebook.com/111/posts/222');
 		expect(facebookPostUrl('111', '999')).toBe('https://www.facebook.com/111/posts/999');
@@ -626,5 +645,25 @@ describe('Facebook connect, page picker, and verify routes', () => {
 			cookies: { get: () => 'sess-1' }
 		} as unknown as Parameters<typeof connectStart>[0]);
 		expect(res.status).toBe(409);
+	});
+
+	it('POST /api/connections/facebook reads the config id from the resolved pair only', async () => {
+		// A dialog-saved pair without a config id, while env holds a config id but
+		// no app credentials: the connect resolves the stored pair as a unit, so
+		// the env config id — which belongs to a different app — must not bleed in.
+		await savePlatformCredentials(db, env, 'facebook', {
+			FACEBOOK_APP_ID: 'fb-app-dialog',
+			FACEBOOK_APP_SECRET: 'fb-secret-dialog'
+		});
+		const strayConfigEnv = { ...TEST_ENV, FACEBOOK_LOGIN_CONFIG_ID: 'env-stray-config' };
+		const res = await connectStart({
+			locals: { db, env: strayConfigEnv, user, authMethod: 'session' },
+			cookies: { get: () => 'sess-1' }
+		} as unknown as Parameters<typeof connectStart>[0]);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { authorizeUrl: string };
+		const url = new URL(body.authorizeUrl);
+		expect(url.searchParams.get('client_id')).toBe('fb-app-dialog');
+		expect(url.searchParams.has('config_id')).toBe(false);
 	});
 });

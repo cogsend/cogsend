@@ -137,6 +137,7 @@ describe('platform setup data', () => {
 			'INSTAGRAM_APP_SECRET',
 			'FACEBOOK_APP_ID',
 			'FACEBOOK_APP_SECRET',
+			'FACEBOOK_LOGIN_CONFIG_ID',
 			'YOUTUBE_CLIENT_ID',
 			'YOUTUBE_CLIENT_SECRET',
 			'X_CLIENT_ID',
@@ -204,6 +205,7 @@ describe('platform setup data', () => {
 		// `secrets:put` skips a name with no local value.
 		expect(secretsPutCommand('x')).toBe('npm run secrets:put X_CLIENT_ID X_CLIENT_SECRET');
 		expect(PLATFORM_SETUP.x.optionalSecrets).toEqual(['X_CLIENT_SECRET']);
+		expect(PLATFORM_SETUP.facebook.optionalSecrets).toEqual(['FACEBOOK_LOGIN_CONFIG_ID']);
 		// Nothing optional anywhere else: those secrets are required.
 		expect(PLATFORM_SETUP.linkedin.optionalSecrets).toBeUndefined();
 		expect(PLATFORM_SETUP.threads.optionalSecrets).toBeUndefined();

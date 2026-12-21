@@ -21,6 +21,9 @@ export async function upsertFacebookPageConnection(input: {
 			fbPageId: input.page.id,
 			fbPageUsername: input.page.username,
 			clientId: input.clientId,
+			// A record of the permissions CogSend knows how to request, not the
+			// grant itself: a Login for Business app's grant comes from its
+			// configuration and can be a subset.
 			scopes: [...FACEBOOK_SCOPES]
 		},
 		input.encryptionKey
