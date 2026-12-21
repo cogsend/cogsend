@@ -867,6 +867,9 @@ export interface LinkedinOrganizationOption {
 	name: string;
 	vanityName?: string;
 	authorUrn: string;
+	/** The logoV2 digitalmediaAsset URN. Stable, unlike the Images API's
+	 *  expiring downloadUrl; resolve it at render with linkedinResolveLogoUrls. */
+	avatarUrn?: string;
 }
 
 /**
@@ -979,6 +982,7 @@ export async function linkedinOrganizations(
 		entries.map(async ({ id, urn }): Promise<LinkedinOrganizationOption> => {
 			let name = 'LinkedIn organization';
 			let vanityName: string | undefined;
+			let avatarUrn: string | undefined;
 			try {
 				const profile = await fetchImpl(
 					`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`,
@@ -987,14 +991,26 @@ export async function linkedinOrganizations(
 					}
 				);
 				if (profile.ok) {
-					const org = (await profile.json()) as { localizedName?: string; vanityName?: string };
+					const org = (await profile.json()) as {
+						localizedName?: string;
+						vanityName?: string;
+						logoV2?: { cropped?: string; original?: string };
+					};
 					if (org.localizedName) name = org.localizedName;
 					if (org.vanityName) vanityName = org.vanityName;
+					const logo = org.logoV2?.cropped || org.logoV2?.original;
+					if (typeof logo === 'string' && logo.startsWith('urn:li:')) avatarUrn = logo;
 				}
 			} catch {
 				/* keep the URN-only listing */
 			}
-			return { id, name, ...(vanityName ? { vanityName } : {}), authorUrn: urn };
+			return {
+				id,
+				name,
+				...(vanityName ? { vanityName } : {}),
+				authorUrn: urn,
+				...(avatarUrn ? { avatarUrn } : {})
+			};
 		})
 	);
 }
@@ -1008,7 +1024,7 @@ export async function linkedinVerifyOrganization(
 	token: string,
 	organizationId: string,
 	fetchImpl: FetchLike = providerFetch
-): Promise<{ name?: string; vanityName?: string }> {
+): Promise<{ name?: string; vanityName?: string; avatarUrn?: string }> {
 	const res = await fetchImpl(
 		`https://api.linkedin.com/rest/organizations/${encodeURIComponent(organizationId)}`,
 		{ headers: restHeaders(token) }
@@ -1017,6 +1033,50 @@ export async function linkedinVerifyOrganization(
 		throw Object.assign(new Error(`LinkedIn organization verify failed (${res.status})`), {
 			status: res.status
 		});
-	const org = (await res.json()) as { localizedName?: string; vanityName?: string };
-	return { name: org.localizedName, vanityName: org.vanityName };
+	const org = (await res.json()) as {
+		localizedName?: string;
+		vanityName?: string;
+		logoV2?: { cropped?: string; original?: string };
+	};
+	const logo = org.logoV2?.cropped || org.logoV2?.original;
+	return {
+		name: org.localizedName,
+		vanityName: org.vanityName,
+		...(typeof logo === 'string' && logo.startsWith('urn:li:') ? { avatarUrn: logo } : {})
+	};
+}
+
+/**
+ * Resolve stored logoV2 asset URNs to display URLs. The Images API rejects
+ * `urn:li:digitalmediaAsset:` keys outright, but the same id under
+ * `urn:li:image:` resolves in one batched call to a stable media.licdn.com
+ * CDN URL (verified live 2026-12-22). Fails soft to an empty map: an icon
+ * is never worth a failed page load.
+ */
+export async function linkedinResolveLogoUrls(
+	urns: Iterable<string>,
+	token: string,
+	fetchImpl: FetchLike = providerFetch
+): Promise<Map<string, string>> {
+	const unique = [...new Set(urns)].filter((u) => typeof u === 'string' && u.startsWith('urn:'));
+	const resolved = new Map<string, string>();
+	if (!unique.length) return resolved;
+	const byImageUrn = new Map(unique.map((u) => [u.replace(/^urn:li:[^:]+:/, 'urn:li:image:'), u]));
+	try {
+		const res = await fetchImpl(
+			`https://api.linkedin.com/rest/images?ids=List(${[...byImageUrn.keys()]
+				.map((u) => encodeURIComponent(u))
+				.join(',')})`,
+			{ headers: restHeaders(token) }
+		);
+		if (!res.ok) return resolved;
+		const body = (await res.json()) as { results?: Record<string, { downloadUrl?: string }> };
+		for (const [imageUrn, originalUrn] of byImageUrn) {
+			const url = body.results?.[imageUrn]?.downloadUrl;
+			if (url) resolved.set(originalUrn, url);
+		}
+	} catch {
+		/* fail soft: the avatar renders as the initials fallback */
+	}
+	return resolved;
 }

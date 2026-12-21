@@ -171,6 +171,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 						status: 'active',
 						displayName: info.name || conn.displayName,
 						handle: info.vanityName || conn.handle,
+						// Backfill: rows connected before the logo fix carry no
+						// avatar, and a soft-failed profile keeps the stored one.
+						avatarUrl: info.avatarUrn ?? conn.avatarUrl,
 						updatedAt: new Date()
 					})
 					.where(owned);

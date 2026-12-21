@@ -173,7 +173,10 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		// only when the row's meta carries both the organization URN and its id,
 		// and proves the token through the page's own profile because the org token
 		// carries no identity scopes for the member userinfo call.
-		async function orgRow(meta: Record<string, unknown>) {
+		async function orgRow(
+			meta: Record<string, unknown>,
+			overrides: Partial<typeof connections.$inferInsert> = {}
+		) {
 			return addConnection(ownerId, {
 				platform: 'linkedin',
 				handle: 'mailrith',
@@ -182,7 +185,8 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 				credentialsEncrypted: await encryptJson(
 					{ accessToken: 'org-tok' },
 					TEST_ENV.APP_ENCRYPTION_KEY
-				)
+				),
+				...overrides
 			});
 		}
 		const stubRecording = (handler: (url: string) => Response) => {
@@ -217,6 +221,39 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 			// The page profile was fetched; member userinfo never was.
 			expect(seen.some((u) => u.includes('/rest/organizations/111'))).toBe(true);
 			expect(seen.some((u) => u.includes('/v2/userinfo'))).toBe(false);
+			vi.unstubAllGlobals();
+		});
+
+		it('backfills the stored logo URN for rows connected before the logo fix', async () => {
+			const conn = await orgRow({
+				organizationUrn: 'urn:li:organization:111',
+				organizationId: '111'
+			});
+			stubRecording((url) =>
+				url.includes('/rest/organizations/111')
+					? Response.json({
+							localizedName: 'Mailrith Page',
+							logoV2: { cropped: 'urn:li:digitalmediaAsset:D560Blogo' }
+						})
+					: Response.json({ name: 'Li User', email: 'li@example.com' })
+			);
+			expect((await verify(conn)).status).toBe(200);
+			expect((await statusOf(conn)).avatarUrl).toBe('urn:li:digitalmediaAsset:D560Blogo');
+			vi.unstubAllGlobals();
+		});
+
+		it('keeps a stored logo URN when the profile carries no logo', async () => {
+			const conn = await orgRow(
+				{ organizationUrn: 'urn:li:organization:111', organizationId: '111' },
+				{ avatarUrl: 'urn:li:digitalmediaAsset:stored' }
+			);
+			stubRecording((url) =>
+				url.includes('/rest/organizations/111')
+					? Response.json({ localizedName: 'Mailrith Page' })
+					: Response.json({ name: 'Li User', email: 'li@example.com' })
+			);
+			expect((await verify(conn)).status).toBe(200);
+			expect((await statusOf(conn)).avatarUrl).toBe('urn:li:digitalmediaAsset:stored');
 			vi.unstubAllGlobals();
 		});
 

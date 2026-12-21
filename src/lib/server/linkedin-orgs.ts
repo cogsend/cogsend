@@ -49,12 +49,16 @@ export async function upsertLinkedinOrgConnection(input: {
 	const data = {
 		displayName: input.organization.name,
 		handle,
-		avatarUrl: null,
 		credentialsEncrypted: encrypted,
 		metaJson: JSON.stringify(meta),
 		status: 'active' as const,
 		updatedAt: now
 	};
+	// LinkedIn stores the logo's asset URN, not a URL: the Images API's
+	// downloadUrl expires, the URN does not. listConnections resolves it. A
+	// soft-failed profile fetch leaves avatarUrn absent, and an update must
+	// never erase a previously stored URN with that absence.
+	const avatarUrl = input.organization.avatarUrn ?? null;
 	const linkedinRows = await input.db
 		.select()
 		.from(connections)
@@ -73,13 +77,17 @@ export async function upsertLinkedinOrgConnection(input: {
 		'organizationId'
 	);
 	if (existing) {
-		await input.db.update(connections).set(data).where(eq(connections.id, existing.id));
+		await input.db
+			.update(connections)
+			.set(avatarUrl ? { ...data, avatarUrl } : data)
+			.where(eq(connections.id, existing.id));
 	} else {
 		await input.db.insert(connections).values({
 			id: newId(),
 			userId: input.userId,
 			platform: 'linkedin',
 			...data,
+			avatarUrl,
 			createdAt: now
 		});
 	}

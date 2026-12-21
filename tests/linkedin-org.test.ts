@@ -5,7 +5,9 @@ import {
 	linkedinAuthorizeUrl,
 	linkedinExchangeOrgCode,
 	linkedinOrganizations,
-	linkedinProvider
+	linkedinProvider,
+	linkedinResolveLogoUrls,
+	linkedinVerifyOrganization
 } from '#lib/server/providers/linkedin.js';
 import type { FetchLike } from '#lib/server/providers/types.js';
 
@@ -247,5 +249,130 @@ describe('linkedin organization publishing', () => {
 			'urn:li:organization:9',
 			'urn:li:person:abc'
 		]);
+	});
+});
+
+describe('linkedin organization logo', () => {
+	it("carries the page logo's asset URN when the profile has logoV2", async () => {
+		const fetchImpl = mockFetch({
+			organizationAcls: () =>
+				Response.json({ elements: [{ organization: 'urn:li:organization:111' }] }),
+			'/rest/organizations/111': () =>
+				Response.json({
+					localizedName: 'Mailrith',
+					vanityName: 'mailrith',
+					logoV2: {
+						cropped: 'urn:li:digitalmediaAsset:D560Bcropped',
+						original: 'urn:li:digitalmediaAsset:D560Boriginal'
+					}
+				})
+		});
+		const orgs = await linkedinOrganizations('tok', fetchImpl);
+		expect(orgs[0].avatarUrn).toBe('urn:li:digitalmediaAsset:D560Bcropped');
+	});
+
+	it('leaves avatarUrn absent when the profile carries no usable logo', async () => {
+		const fetchImpl = mockFetch({
+			organizationAcls: () =>
+				Response.json({ elements: [{ organization: 'urn:li:organization:111' }] }),
+			'/rest/organizations/111': () =>
+				Response.json({
+					localizedName: 'Mailrith',
+					logoV2: { cropped: 'https://cdn.example.com/logo.png' }
+				})
+		});
+		const orgs = await linkedinOrganizations('tok', fetchImpl);
+		expect(orgs[0].avatarUrn).toBeUndefined();
+		expect(orgs[0]).not.toHaveProperty('avatarUrn');
+	});
+
+	it('verify hands back the logo URN so reconnect can backfill the row', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/organizations/111': () =>
+				Response.json({
+					localizedName: 'Mailrith',
+					logoV2: { cropped: 'urn:li:digitalmediaAsset:D560Bcropped' }
+				})
+		});
+		const info = await linkedinVerifyOrganization('tok', '111', fetchImpl);
+		expect(info).toEqual({ name: 'Mailrith', avatarUrn: 'urn:li:digitalmediaAsset:D560Bcropped' });
+	});
+
+	it('verify omits avatarUrn when the page has no logo', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/organizations/111': () => Response.json({ localizedName: 'Mailrith' })
+		});
+		const info = await linkedinVerifyOrganization('tok', '111', fetchImpl);
+		expect(info).toEqual({ name: 'Mailrith' });
+	});
+});
+
+describe('linkedinResolveLogoUrls', () => {
+	it('re-types the stored asset URNs and maps results back to them', async () => {
+		let requested = '';
+		const fetchImpl: FetchLike = async (input) => {
+			requested = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			return Response.json({
+				results: {
+					'urn:li:image:D560Babc': { downloadUrl: 'https://media.licdn.com/dms/image/a' },
+					'urn:li:image:D560Bdef': { downloadUrl: 'https://media.licdn.com/dms/image/b' }
+				}
+			});
+		};
+		const map = await linkedinResolveLogoUrls(
+			['urn:li:digitalmediaAsset:D560Babc', 'urn:li:digitalmediaAsset:D560Bdef'],
+			'tok',
+			fetchImpl
+		);
+		expect(map.get('urn:li:digitalmediaAsset:D560Babc')).toBe(
+			'https://media.licdn.com/dms/image/a'
+		);
+		expect(map.get('urn:li:digitalmediaAsset:D560Bdef')).toBe(
+			'https://media.licdn.com/dms/image/b'
+		);
+		// The Images API rejects digitalmediaAsset keys outright; only the
+		// re-typed image URNs may appear in the batch query.
+		expect(requested).toContain('urn%3Ali%3Aimage%3AD560Babc');
+		expect(requested).toContain('urn%3Ali%3Aimage%3AD560Bdef');
+		expect(requested).not.toContain('digitalmediaAsset');
+	});
+
+	it('maps only the URNs that resolved', async () => {
+		const fetchImpl = mockFetch({
+			'/rest/images': () =>
+				Response.json({
+					results: {
+						'urn:li:image:D560Babc': { downloadUrl: 'https://media.licdn.com/dms/image/a' }
+					}
+				})
+		});
+		const map = await linkedinResolveLogoUrls(
+			['urn:li:digitalmediaAsset:D560Babc', 'urn:li:digitalmediaAsset:D560Bmissing'],
+			'tok',
+			fetchImpl
+		);
+		expect(map.size).toBe(1);
+		expect(map.get('urn:li:digitalmediaAsset:D560Bmissing')).toBeUndefined();
+	});
+
+	it('does not fetch at all when no stored URN survives the filter', async () => {
+		const fetchImpl: FetchLike = async () => {
+			throw new Error('must not fetch');
+		};
+		const map = await linkedinResolveLogoUrls(['', 'not-a-urn'], 'tok', fetchImpl);
+		expect(map.size).toBe(0);
+	});
+
+	it('fails soft to an empty map on a bad response or a network error', async () => {
+		const notOk = await linkedinResolveLogoUrls(
+			['urn:li:digitalmediaAsset:x'],
+			'tok',
+			async () => new Response('', { status: 500 })
+		);
+		expect(notOk.size).toBe(0);
+		const boom = await linkedinResolveLogoUrls(['urn:li:digitalmediaAsset:x'], 'tok', async () => {
+			throw new Error('network down');
+		});
+		expect(boom.size).toBe(0);
 	});
 });
