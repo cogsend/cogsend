@@ -168,6 +168,77 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		vi.unstubAllGlobals();
 	});
 
+	describe('LinkedIn company-page verify', () => {
+		// The org branch is the trickiest routing in the connect feature: it fires
+		// only when the row's meta carries both the organization URN and its id,
+		// and proves the token through the page's own profile because the org token
+		// carries no identity scopes for the member userinfo call.
+		async function orgRow(meta: Record<string, unknown>) {
+			return addConnection(ownerId, {
+				platform: 'linkedin',
+				handle: 'mailrith',
+				displayName: 'Mailrith',
+				metaJson: JSON.stringify(meta),
+				credentialsEncrypted: await encryptJson(
+					{ accessToken: 'org-tok' },
+					TEST_ENV.APP_ENCRYPTION_KEY
+				)
+			});
+		}
+		const stubRecording = (handler: (url: string) => Response) => {
+			const seen: string[] = [];
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: unknown) => {
+					const url = String(input);
+					seen.push(url);
+					return handler(url);
+				})
+			);
+			return seen;
+		};
+
+		it('proves a page row through the page profile, not member userinfo', async () => {
+			const conn = await orgRow({
+				organizationUrn: 'urn:li:organization:111',
+				organizationId: '111'
+			});
+			const seen = stubRecording((url) =>
+				url.includes('/rest/organizations/111')
+					? Response.json({ localizedName: 'Mailrith Page', vanityName: 'mailrith-page' })
+					: Response.json({ name: 'Li User', email: 'li@example.com' })
+			);
+			const res = await verify(conn);
+			expect(res.status).toBe(200);
+			const row = await statusOf(conn);
+			expect(row.status).toBe('active');
+			expect(row.displayName).toBe('Mailrith Page');
+			expect(row.handle).toBe('mailrith-page');
+			// The page profile was fetched; member userinfo never was.
+			expect(seen.some((u) => u.includes('/rest/organizations/111'))).toBe(true);
+			expect(seen.some((u) => u.includes('/v2/userinfo'))).toBe(false);
+			vi.unstubAllGlobals();
+		});
+
+		it('falls back to member userinfo unless the meta carries both ids', async () => {
+			// Only the URN, no organizationId: the branch condition is an AND, so
+			// this must take the member path rather than call the page profile.
+			const conn = await orgRow({ organizationUrn: 'urn:li:organization:111' });
+			const seen = stubRecording((url) =>
+				url.includes('/v2/userinfo')
+					? Response.json({ name: 'Li User', email: 'li@example.com' })
+					: Response.json({ localizedName: 'Should Not Be Used' })
+			);
+			const res = await verify(conn);
+			expect(res.status).toBe(200);
+			const row = await statusOf(conn);
+			expect(row.displayName).toBe('Li User');
+			expect(seen.some((u) => u.includes('/v2/userinfo'))).toBe(true);
+			expect(seen.some((u) => u.includes('/rest/organizations/'))).toBe(false);
+			vi.unstubAllGlobals();
+		});
+	});
+
 	it('expires a Facebook Page whose token Meta reports dead with a 400', async () => {
 		const conn = await addConnection(ownerId, {
 			platform: 'facebook',
