@@ -291,6 +291,27 @@ describe('connect routes', () => {
 		}
 	});
 
+	it('carries the Facebook Login for Business config id into the authorize URL', async () => {
+		const res = await call(facebookPOST);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { authorizeUrl: string };
+		const url = new URL(body.authorizeUrl);
+		expect(url.searchParams.get('client_id')).toBe('fb-app');
+		// The config id is what makes a Login for Business dialog request the
+		// configuration's permissions; the precedence line that feeds it
+		// (stored value, then env) is the easiest part to regress.
+		expect(url.searchParams.get('config_id')).toBe('fb-config');
+
+		// With no config id set the dialog URL simply omits the parameter, and
+		// the connect still succeeds.
+		const bare: Record<string, unknown> = { ...env };
+		delete bare.FACEBOOK_LOGIN_CONFIG_ID;
+		const noConfig = await call(facebookPOST, undefined, { env: bare });
+		expect(noConfig.status).toBe(200);
+		const noConfigBody = (await noConfig.json()) as { authorizeUrl: string };
+		expect(new URL(noConfigBody.authorizeUrl).searchParams.has('config_id')).toBe(false);
+	});
+
 	it('rejects a Mastodon instance the SSRF guard blocks', async () => {
 		const fetched = vi.fn();
 		vi.stubGlobal('fetch', fetched);
