@@ -131,6 +131,8 @@ describe('platform setup data', () => {
 		expect(PLATFORM_SECRET_NAMES).toEqual([
 			'LINKEDIN_CLIENT_ID',
 			'LINKEDIN_CLIENT_SECRET',
+			'LINKEDIN_ORG_CLIENT_ID',
+			'LINKEDIN_ORG_CLIENT_SECRET',
 			'THREADS_APP_ID',
 			'THREADS_APP_SECRET',
 			'INSTAGRAM_APP_ID',
@@ -150,11 +152,15 @@ describe('platform setup data', () => {
 		// The case that used to read "no credentials yet" while one credential
 		// was already uploaded: the command must name the missing half alone.
 		expect(missingSecrets('linkedin', { LINKEDIN_CLIENT_ID: true })).toEqual([
-			'LINKEDIN_CLIENT_SECRET'
+			'LINKEDIN_CLIENT_SECRET',
+			'LINKEDIN_ORG_CLIENT_ID',
+			'LINKEDIN_ORG_CLIENT_SECRET'
 		]);
 		expect(missingSecrets('linkedin', {})).toEqual([
 			'LINKEDIN_CLIENT_ID',
-			'LINKEDIN_CLIENT_SECRET'
+			'LINKEDIN_CLIENT_SECRET',
+			'LINKEDIN_ORG_CLIENT_ID',
+			'LINKEDIN_ORG_CLIENT_SECRET'
 		]);
 		// X's secret is optional, so its absence does not gate the platform, but
 		// it is still offered while nothing is set.
@@ -196,7 +202,7 @@ describe('platform setup data', () => {
 	});
 	it('spells out one paste-ready command per platform', () => {
 		expect(secretsPutCommand('linkedin')).toBe(
-			'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET'
+			'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_ORG_CLIENT_ID LINKEDIN_ORG_CLIENT_SECRET'
 		);
 		expect(secretsPutCommand('threads')).toBe(
 			'npm run secrets:put THREADS_APP_ID THREADS_APP_SECRET'
@@ -206,8 +212,11 @@ describe('platform setup data', () => {
 		expect(secretsPutCommand('x')).toBe('npm run secrets:put X_CLIENT_ID X_CLIENT_SECRET');
 		expect(PLATFORM_SETUP.x.optionalSecrets).toEqual(['X_CLIENT_SECRET']);
 		expect(PLATFORM_SETUP.facebook.optionalSecrets).toEqual(['FACEBOOK_LOGIN_CONFIG_ID']);
-		// Nothing optional anywhere else: those secrets are required.
-		expect(PLATFORM_SETUP.linkedin.optionalSecrets).toBeUndefined();
+		expect(PLATFORM_SETUP.linkedin.optionalSecrets).toEqual([
+			'LINKEDIN_ORG_CLIENT_ID',
+			'LINKEDIN_ORG_CLIENT_SECRET'
+		]);
+		// Threads has nothing optional.
 		expect(PLATFORM_SETUP.threads.optionalSecrets).toBeUndefined();
 	});
 });

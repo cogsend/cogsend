@@ -28,6 +28,8 @@ const envSchema = z.object({
 	SKIP_TOTP: z.string().optional(),
 	LINKEDIN_CLIENT_ID: z.string().min(1).optional(),
 	LINKEDIN_CLIENT_SECRET: z.string().min(1).optional(),
+	LINKEDIN_ORG_CLIENT_ID: z.string().min(1).optional(),
+	LINKEDIN_ORG_CLIENT_SECRET: z.string().min(1).optional(),
 	THREADS_APP_ID: z.string().min(1).optional(),
 	THREADS_APP_SECRET: z.string().min(1).optional(),
 	INSTAGRAM_APP_ID: z.string().min(1).optional(),
@@ -156,6 +158,10 @@ export async function envFromPlatform(
 		LINKEDIN_CLIENT_ID: asString(platformEnv?.LINKEDIN_CLIENT_ID) ?? fallback.LINKEDIN_CLIENT_ID,
 		LINKEDIN_CLIENT_SECRET:
 			asString(platformEnv?.LINKEDIN_CLIENT_SECRET) ?? fallback.LINKEDIN_CLIENT_SECRET,
+		LINKEDIN_ORG_CLIENT_ID:
+			asString(platformEnv?.LINKEDIN_ORG_CLIENT_ID) ?? fallback.LINKEDIN_ORG_CLIENT_ID,
+		LINKEDIN_ORG_CLIENT_SECRET:
+			asString(platformEnv?.LINKEDIN_ORG_CLIENT_SECRET) ?? fallback.LINKEDIN_ORG_CLIENT_SECRET,
 		THREADS_APP_ID: asString(platformEnv?.THREADS_APP_ID) ?? fallback.THREADS_APP_ID,
 		THREADS_APP_SECRET: asString(platformEnv?.THREADS_APP_SECRET) ?? fallback.THREADS_APP_SECRET,
 		INSTAGRAM_APP_ID: asString(platformEnv?.INSTAGRAM_APP_ID) ?? fallback.INSTAGRAM_APP_ID,

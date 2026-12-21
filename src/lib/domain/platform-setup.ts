@@ -42,13 +42,15 @@ export type PlatformSetup = {
 export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 	linkedin: {
 		secrets: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
+		optionalSecrets: ['LINKEDIN_ORG_CLIENT_ID', 'LINKEDIN_ORG_CLIENT_SECRET'],
 		callbackPath: '/api/connections/linkedin/callback',
 		consoleUrl: 'https://www.linkedin.com/developers/apps',
 		consoleName: 'LinkedIn Developer Portal',
 		consoleRequirement:
-			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows.',
+			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows. To post to company pages too, create a second app whose only product is the Community Management API — LinkedIn requires that product to be alone on its app — and enter its credentials below.',
 		redirectField: 'the Auth tab → Authorized redirect URLs for your app',
-		docsAnchor: 'linkedin'
+		docsAnchor: 'linkedin',
+		note: 'Company-page posting runs on the second app: LINKEDIN_ORG_CLIENT_ID and LINKEDIN_ORG_CLIENT_SECRET come from an app whose only product is the Community Management API.'
 	},
 	threads: {
 		secrets: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],

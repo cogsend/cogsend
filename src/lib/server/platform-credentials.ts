@@ -125,6 +125,30 @@ export async function resolvePlatformCredentials(
 	return hasRequired(id, fromApp) ? { values: fromApp, source: 'app' } : null;
 }
 
+/**
+ * Specific secret names of a platform resolved on their own — the LinkedIn
+ * org-app pair lives beside the member pair in the same blob and must not be
+ * gated by the member pair's presence. Worker secrets win when the whole set
+ * is there, else the stored blob; a half-set from either source is no set.
+ */
+export async function resolveOptionalSecretValues(
+	db: AppDb,
+	env: AppEnv,
+	id: OAuthPlatformId,
+	names: readonly string[]
+): Promise<Record<string, string> | null> {
+	const fromEnv: Record<string, string> = {};
+	for (const name of names) {
+		const value = (env as unknown as Record<string, unknown>)[name];
+		if (typeof value === 'string' && value.length > 0) fromEnv[name] = value;
+	}
+	if (names.every((name) => fromEnv[name])) return fromEnv;
+	const fromApp = await storedValues(db, env, id);
+	const stored: Record<string, string> = {};
+	for (const name of names) if (fromApp[name]) stored[name] = fromApp[name];
+	return names.every((name) => stored[name]) ? stored : null;
+}
+
 export type PlatformCredentialStatus = {
 	configured: PlatformConfigured;
 	/** Per secret name: available from the source that will be used, or, for a
@@ -192,7 +216,13 @@ export async function savePlatformCredentials(
 ): Promise<void> {
 	const values = pickSecrets(id, input);
 	const missing = PLATFORM_SETUP[id].secrets.filter((name) => !values[name]);
-	if (missing.length) throw new Error(`Missing ${missing.join(', ')}`);
+	// The LinkedIn org pair is a whole app pair of its own, so it saves alone:
+	// an instance that only posts to company pages never sets the member pair.
+	const orgPairComplete =
+		id === 'linkedin' &&
+		Boolean(values.LINKEDIN_ORG_CLIENT_ID) &&
+		Boolean(values.LINKEDIN_ORG_CLIENT_SECRET);
+	if (missing.length && !orgPairComplete) throw new Error(`Missing ${missing.join(', ')}`);
 	const value = await encryptJson(values, env.APP_ENCRYPTION_KEY);
 	const now = new Date();
 	await db

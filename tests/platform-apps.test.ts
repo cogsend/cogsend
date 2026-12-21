@@ -7,7 +7,9 @@ import { secretLabel } from '#lib/domain/platform-setup.js';
 import {
 	platformAppSettingKey,
 	platformCredentialStatus,
-	resolvePlatformCredentials
+	resolveOptionalSecretValues,
+	resolvePlatformCredentials,
+	savePlatformCredentials
 } from '#lib/server/platform-credentials.js';
 import { GET as connectionsGET } from '../src/routes/api/connections/+server';
 import { POST as xPOST } from '../src/routes/api/connections/x/+server';
@@ -203,5 +205,74 @@ describe('OAuth app credentials stored in the app', () => {
 		expect(secretLabel('THREADS_APP_ID')).toBe('App ID');
 		expect(secretLabel('THREADS_APP_SECRET')).toBe('App secret');
 		expect(secretLabel('LINKEDIN_CLIENT_ID')).toBe('Client ID');
+	});
+});
+
+describe('LinkedIn org-app credentials', () => {
+	let db: AppDb;
+	let close: () => void;
+
+	beforeEach(async () => {
+		({ db, close } = await createTestDb());
+	});
+	afterEach(() => close());
+
+	const ORG_NAMES = ['LINKEDIN_ORG_CLIENT_ID', 'LINKEDIN_ORG_CLIENT_SECRET'] as const;
+
+	it('resolves the org pair stored beside the member pair', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret',
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toEqual({
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+	});
+
+	it('prefers Worker secrets when the whole org pair is there', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret',
+			LINKEDIN_ORG_CLIENT_ID: 'stored-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'stored-secret'
+		});
+		const env = {
+			...TEST_ENV,
+			LINKEDIN_ORG_CLIENT_ID: 'env-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'env-secret'
+		};
+		expect(await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES)).toEqual({
+			LINKEDIN_ORG_CLIENT_ID: 'env-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'env-secret'
+		});
+	});
+
+	it('is null while the org pair is half set, even with the member pair stored', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret',
+			LINKEDIN_ORG_CLIENT_ID: 'org-id'
+		});
+		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toBeNull();
+	});
+
+	it('saves the org pair alone, for an instance that only posts to company pages', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toEqual({
+			LINKEDIN_ORG_CLIENT_ID: 'org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+		});
+	});
+
+	it('still refuses a LinkedIn save with neither pair complete', async () => {
+		await expect(
+			savePlatformCredentials(db, TEST_ENV, 'linkedin', { LINKEDIN_ORG_CLIENT_ID: 'org-id' })
+		).rejects.toThrow(/Missing LINKEDIN_CLIENT_ID/);
 	});
 });
