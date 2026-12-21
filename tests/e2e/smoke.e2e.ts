@@ -284,6 +284,24 @@ test('a platform without app credentials shows its setup steps, not a failure', 
 	const redirectUri = page.getByTestId('setup-callback-uri');
 	await expect(redirectUri).toBeVisible();
 	await expect(redirectUri).toContainText(`/api/connections/${probe.id}/callback`);
+	if (probe.id === 'linkedin') {
+		// Both redirect URIs render under their own console wording, in order:
+		// the member URI, then the Community Management API rule, then the Page
+		// app's URI. The rule's position is the point — it belongs beside the
+		// second app it constrains, not above the first app's URI.
+		const panelText = (await page.getByTestId('platform-setup-panel').textContent()) ?? '';
+		const memberIdx = panelText.indexOf('/api/connections/linkedin/callback');
+		const ruleIdx = panelText.indexOf(
+			'LinkedIn Page posting needs an app with only the Community Management API product.'
+		);
+		const pageIdx = panelText.indexOf('/api/connections/linkedin/org/callback');
+		expect([memberIdx, ruleIdx, pageIdx].every((i) => i >= 0)).toBe(true);
+		expect(ruleIdx).toBeGreaterThan(memberIdx);
+		expect(pageIdx).toBeGreaterThan(ruleIdx);
+		await expect(page.getByTestId('platform-setup-panel')).toContainText(
+			'Register this redirect URI in the Auth tab → Authorized redirect URLs for your LinkedIn Page app:'
+		);
+	}
 	// The agent prompt carries the same redirect URI.
 	await expect(page.getByRole('button', { name: 'Copy the agent prompt' })).toBeVisible();
 	await page.getByTestId('setup-step-2').click();

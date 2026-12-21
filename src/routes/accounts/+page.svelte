@@ -1406,9 +1406,6 @@
 											class="font-bold text-stone-900 underline">{setup.consoleName}</a
 										>. {setup.consoleRequirement}
 									</p>
-									{#if setup.extraRequirement}
-										<p>{setup.extraRequirement}</p>
-									{/if}
 									<p>Register this redirect URI in {setup.redirectField}:</p>
 									<div
 										class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
@@ -1419,10 +1416,13 @@
 										>
 										<CopyButton value={redirectUri} ariaLabel="Copy the redirect URI" />
 									</div>
+									{#if setup.extraRequirement}
+										<p>{setup.extraRequirement}</p>
+									{/if}
 									{#if setup.additionalCallbacks?.length}
 										<p class="pt-1">
-											Your second app ({setup.additionalCallbacks[0].label}) uses its own redirect
-											URI — register this one on that app:
+											Register this redirect URI in
+											{setup.additionalCallbacks[0].redirectField}:
 										</p>
 										{#each setup.additionalCallbacks as cb (cb.path)}
 											<div

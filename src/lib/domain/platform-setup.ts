@@ -21,10 +21,11 @@ export type PlatformSetup = {
 	/** Callback path to register with the provider; the origin is the deployment's. */
 	callbackPath: string;
 	/** Further redirect URIs the deployment must register, each with the name the
-	 *  setup text gives the app it belongs to. LinkedIn's company-page flow runs
+	 *  setup text gives the app it belongs to and the console wording of the
+	 *  redirect field that app's URI goes in. LinkedIn's company-page flow runs
 	 *  on a second app whose callback path differs, so registering only
 	 *  `callbackPath` on that app guarantees a redirect mismatch. */
-	additionalCallbacks?: readonly { path: string; label: string }[];
+	additionalCallbacks?: readonly { path: string; label: string; redirectField: string }[];
 	/** Where the app is created, linked from the dialog so nobody has to guess
 	 * which of a provider's several consoles is the right one. */
 	consoleUrl: string;
@@ -34,9 +35,10 @@ export type PlatformSetup = {
 	 * use case, an app type. The step people skip, and then wonder why the
 	 * client id is missing. */
 	consoleRequirement: string;
-	/** A further paragraph for the console step, rendered after
-	 *  consoleRequirement and carried into the agent prompt. LinkedIn uses it
-	 *  for the rule that the Community Management API must be alone on its app. */
+	/** A further paragraph for the console step, rendered below the member
+	 *  redirect URI (the Page app's rule belongs beside the Page app's URI) and
+	 *  carried into the agent prompt. LinkedIn uses it for the rule that the
+	 *  Community Management API must be alone on its app. */
 	extraRequirement?: string;
 	/** The console field that takes the redirect URI, named the way the page
 	 * names it — providers word this differently and the URI is compared
@@ -65,7 +67,13 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 		// The company-page app authorizes on its own callback, so the operator
 		// registers it beside the member callback. The provider imports this same
 		// constant to build the org authorize URL, so the two cannot drift.
-		additionalCallbacks: [{ path: LINKEDIN_ORG_CALLBACK_PATH, label: 'the LinkedIn Page app' }],
+		additionalCallbacks: [
+			{
+				path: LINKEDIN_ORG_CALLBACK_PATH,
+				label: 'the LinkedIn Page app',
+				redirectField: 'the Auth tab → Authorized redirect URLs for your LinkedIn Page app'
+			}
+		],
 		consoleUrl: 'https://www.linkedin.com/developers/apps',
 		consoleName: 'LinkedIn Developer Portal',
 		consoleRequirement:
