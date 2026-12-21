@@ -916,12 +916,21 @@ export async function linkedinExchangeOrgCode(
 		scope?: string;
 	};
 	if (!tok.access_token) throw new Error('LinkedIn token exchange returned no access token');
+	// Posting needs the write scope, and a token without it only fails later at
+	// publish with a cryptic error. Fail here, while the operator is still at the
+	// consent screen, with what to fix. Only when LinkedIn actually reports
+	// scopes — some token responses omit the field, and there is nothing to check.
+	const granted = tok.scope ? tok.scope.split(' ') : undefined;
+	if (granted && !granted.includes('w_organization_social'))
+		throw new Error(
+			'The LinkedIn company-page app did not grant the posting scope (w_organization_social). Re-authorize and accept the page permissions.'
+		);
 	return {
 		accessToken: tok.access_token,
 		refreshToken: tok.refresh_token,
 		expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : undefined,
 		tokenType: 'Bearer',
-		scopes: tok.scope ? tok.scope.split(' ') : undefined
+		scopes: granted
 	};
 }
 
@@ -948,34 +957,43 @@ export async function linkedinOrganizations(
 	const data = (await res.json()) as {
 		elements?: Array<{ organization?: string; organizationTarget?: string }>;
 	};
-	const organizations: LinkedinOrganizationOption[] = [];
-	for (const element of data.elements ?? []) {
-		const urn = element.organizationTarget ?? element.organization;
-		// ACL entries can carry shapes this flow cannot author as; anything but
-		// an organization URN is not connectable, so skip it rather than guess.
-		if (!urn?.startsWith('urn:li:organization:')) continue;
-		const id = urn.split(':').pop();
-		if (!id) continue;
-		let name = 'LinkedIn organization';
-		let vanityName: string | undefined;
-		try {
-			const profile = await fetchImpl(
-				`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`,
-				{
-					headers: restHeaders(token)
+	// The roleAssignee finder documents the page URN under `organization`;
+	// `organizationTarget` appears in some other ACL shapes and can name a brand
+	// or sister URN, so it is only the fallback. Anything that is not an
+	// organization URN is not connectable, so skip it rather than guess.
+	const entries = (data.elements ?? [])
+		.map((element) => {
+			const urn = element.organization ?? element.organizationTarget;
+			if (!urn?.startsWith('urn:li:organization:')) return null;
+			const id = urn.split(':').pop();
+			return id ? { id, urn } : null;
+		})
+		.filter((entry): entry is { id: string; urn: string } => entry !== null);
+	// Fetch every page's profile in parallel so a member administering many pages
+	// does not stretch the callback request. Each lookup fails soft to the URN-only
+	// listing: the ACL is what decides access, the name is decoration.
+	return Promise.all(
+		entries.map(async ({ id, urn }): Promise<LinkedinOrganizationOption> => {
+			let name = 'LinkedIn organization';
+			let vanityName: string | undefined;
+			try {
+				const profile = await fetchImpl(
+					`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`,
+					{
+						headers: restHeaders(token)
+					}
+				);
+				if (profile.ok) {
+					const org = (await profile.json()) as { localizedName?: string; vanityName?: string };
+					if (org.localizedName) name = org.localizedName;
+					if (org.vanityName) vanityName = org.vanityName;
 				}
-			);
-			if (profile.ok) {
-				const org = (await profile.json()) as { localizedName?: string; vanityName?: string };
-				if (org.localizedName) name = org.localizedName;
-				if (org.vanityName) vanityName = org.vanityName;
+			} catch {
+				/* keep the URN-only listing */
 			}
-		} catch {
-			/* keep the URN-only listing */
-		}
-		organizations.push({ id, name, ...(vanityName ? { vanityName } : {}), authorUrn: urn });
-	}
-	return organizations;
+			return { id, name, ...(vanityName ? { vanityName } : {}), authorUrn: urn };
+		})
+	);
 }
 
 /**

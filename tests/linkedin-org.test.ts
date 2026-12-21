@@ -82,6 +82,36 @@ describe('linkedinExchangeOrgCode', () => {
 			)
 		).rejects.toThrow(/no access token/i);
 	});
+
+	// A token without the write scope only fails later at publish with a cryptic
+	// error; failing here, at the consent screen, names what to fix instead.
+	it('fails at connect when the granted scopes lack the posting scope', async () => {
+		const fetchImpl = mockFetch({
+			'/oauth/v2/accessToken': () =>
+				Response.json({
+					access_token: 'tok',
+					scope: 'r_organization_social rw_organization_admin'
+				})
+		});
+		await expect(
+			linkedinExchangeOrgCode(
+				{ clientId: 'cid', clientSecret: 'sec', code: 'code', appUrl: 'https://app.test' },
+				fetchImpl
+			)
+		).rejects.toThrow(/w_organization_social/);
+	});
+
+	it('proceeds when the token response reports no scopes to check', async () => {
+		const fetchImpl = mockFetch({
+			'/oauth/v2/accessToken': () => Response.json({ access_token: 'tok', expires_in: 3600 })
+		});
+		const creds = await linkedinExchangeOrgCode(
+			{ clientId: 'cid', clientSecret: 'sec', code: 'code', appUrl: 'https://app.test' },
+			fetchImpl
+		);
+		expect(creds.accessToken).toBe('tok');
+		expect(creds.scopes).toBeUndefined();
+	});
 });
 
 describe('linkedinOrganizations', () => {
@@ -110,6 +140,30 @@ describe('linkedinOrganizations', () => {
 		expect(orgs[1].name).toBe('LinkedIn organization');
 		expect(orgs[1].vanityName).toBeUndefined();
 		expect(orgs[1].authorUrn).toBe('urn:li:organization:222');
+	});
+
+	// The roleAssignee finder documents the page URN under `organization`. When a
+	// response also carries `organizationTarget`, it can name a brand or sister
+	// URN this flow cannot author as, which the filter would drop — losing a page
+	// the member can actually post to. Prefer the documented field.
+	it('prefers the documented organization field over organizationTarget', async () => {
+		const fetchImpl = mockFetch({
+			organizationAcls: () =>
+				Response.json({
+					elements: [
+						{
+							organization: 'urn:li:organization:333',
+							organizationTarget: 'urn:li:organizationBrand:999'
+						}
+					]
+				}),
+			'/rest/organizations/333': () => Response.json({ localizedName: 'Real Page' })
+		});
+		const orgs = await linkedinOrganizations('tok', fetchImpl);
+		expect(orgs).toHaveLength(1);
+		expect(orgs[0].id).toBe('333');
+		expect(orgs[0].authorUrn).toBe('urn:li:organization:333');
+		expect(orgs[0].name).toBe('Real Page');
 	});
 
 	it('fails when the ACL lookup itself fails', async () => {
