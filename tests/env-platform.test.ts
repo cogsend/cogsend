@@ -42,12 +42,12 @@ describe('envFromPlatform', () => {
 			APP_URL: 'https://cogsend.example',
 			APP_ENCRYPTION_KEY: TEST_ENV.APP_ENCRYPTION_KEY,
 			AUTH_SECRET: TEST_ENV.AUTH_SECRET,
-			LINKEDIN_ORG_CLIENT_ID: 'li-org-client-7',
-			LINKEDIN_ORG_CLIENT_SECRET: 'li-org-secret-7'
+			LINKEDIN_PAGE_CLIENT_ID: 'li-org-client-7',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'li-org-secret-7'
 		});
 
-		expect(env.LINKEDIN_ORG_CLIENT_ID).toBe('li-org-client-7');
-		expect(env.LINKEDIN_ORG_CLIENT_SECRET).toBe('li-org-secret-7');
+		expect(env.LINKEDIN_PAGE_CLIENT_ID).toBe('li-org-client-7');
+		expect(env.LINKEDIN_PAGE_CLIENT_SECRET).toBe('li-org-secret-7');
 	});
 
 	it('falls back to the process environment for anything the binding omits', async () => {

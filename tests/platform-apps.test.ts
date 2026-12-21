@@ -209,8 +209,8 @@ describe('OAuth app credentials stored in the app', () => {
 		expect(secretLabel('THREADS_APP_SECRET')).toBe('App secret');
 		expect(secretLabel('LINKEDIN_CLIENT_ID')).toBe('Client ID');
 		// The tabs carry the Page context, so the Page app's labels read plainly.
-		expect(secretLabel('LINKEDIN_ORG_CLIENT_ID')).toBe('Client ID');
-		expect(secretLabel('LINKEDIN_ORG_CLIENT_SECRET')).toBe('Client secret');
+		expect(secretLabel('LINKEDIN_PAGE_CLIENT_ID')).toBe('Client ID');
+		expect(secretLabel('LINKEDIN_PAGE_CLIENT_SECRET')).toBe('Client secret');
 	});
 });
 
@@ -223,18 +223,18 @@ describe('LinkedIn org-app credentials', () => {
 	});
 	afterEach(() => close());
 
-	const ORG_NAMES = ['LINKEDIN_ORG_CLIENT_ID', 'LINKEDIN_ORG_CLIENT_SECRET'] as const;
+	const ORG_NAMES = ['LINKEDIN_PAGE_CLIENT_ID', 'LINKEDIN_PAGE_CLIENT_SECRET'] as const;
 
 	it('resolves the org pair stored beside the member pair', async () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
 			LINKEDIN_CLIENT_ID: 'member-id',
 			LINKEDIN_CLIENT_SECRET: 'member-secret',
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toEqual({
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 	});
 
@@ -242,17 +242,17 @@ describe('LinkedIn org-app credentials', () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
 			LINKEDIN_CLIENT_ID: 'member-id',
 			LINKEDIN_CLIENT_SECRET: 'member-secret',
-			LINKEDIN_ORG_CLIENT_ID: 'stored-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'stored-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'stored-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'stored-secret'
 		});
 		const env = {
 			...TEST_ENV,
-			LINKEDIN_ORG_CLIENT_ID: 'env-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'env-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'env-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'env-secret'
 		};
 		expect(await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES)).toEqual({
-			LINKEDIN_ORG_CLIENT_ID: 'env-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'env-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'env-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'env-secret'
 		});
 	});
 
@@ -260,19 +260,19 @@ describe('LinkedIn org-app credentials', () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
 			LINKEDIN_CLIENT_ID: 'member-id',
 			LINKEDIN_CLIENT_SECRET: 'member-secret',
-			LINKEDIN_ORG_CLIENT_ID: 'org-id'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id'
 		});
 		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toBeNull();
 	});
 
 	it('saves the org pair alone, for an instance that only posts to company pages', async () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toEqual({
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 	});
 
@@ -285,25 +285,25 @@ describe('LinkedIn org-app credentials', () => {
 			LINKEDIN_CLIENT_SECRET: 'member-secret'
 		});
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 		expect((await resolvePlatformCredentials(db, TEST_ENV, 'linkedin'))?.values).toEqual({
 			LINKEDIN_CLIENT_ID: 'member-id',
 			LINKEDIN_CLIENT_SECRET: 'member-secret',
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 		expect(await resolveOptionalSecretValues(db, TEST_ENV, 'linkedin', ORG_NAMES)).toEqual({
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 	});
 
 	it('keeps a stored org pair when the member pair is saved in a later step', async () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
 			LINKEDIN_CLIENT_ID: 'member-id',
@@ -312,14 +312,14 @@ describe('LinkedIn org-app credentials', () => {
 		expect((await resolvePlatformCredentials(db, TEST_ENV, 'linkedin'))?.values).toEqual({
 			LINKEDIN_CLIENT_ID: 'member-id',
 			LINKEDIN_CLIENT_SECRET: 'member-secret',
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 	});
 
 	it('still refuses a LinkedIn save with neither pair complete', async () => {
 		await expect(
-			savePlatformCredentials(db, TEST_ENV, 'linkedin', { LINKEDIN_ORG_CLIENT_ID: 'org-id' })
+			savePlatformCredentials(db, TEST_ENV, 'linkedin', { LINKEDIN_PAGE_CLIENT_ID: 'org-id' })
 		).rejects.toThrow(/Missing LINKEDIN_CLIENT_ID/);
 	});
 
@@ -333,19 +333,19 @@ describe('LinkedIn org-app credentials', () => {
 		});
 		const env = {
 			...TEST_ENV,
-			LINKEDIN_ORG_CLIENT_ID: 'env-org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'env-org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'env-org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'env-org-secret'
 		};
 		const { secrets } = await platformCredentialStatus(db, env);
 		expect(secrets.LINKEDIN_CLIENT_ID).toBe(true);
-		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
-		expect(secrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+		expect(secrets.LINKEDIN_PAGE_CLIENT_ID).toBe(true);
+		expect(secrets.LINKEDIN_PAGE_CLIENT_SECRET).toBe(true);
 	});
 
 	it('reports the org pair present when the member pair is a Worker secret and the org pair is in the dialog', async () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
-			LINKEDIN_ORG_CLIENT_ID: 'dialog-org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'dialog-org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'dialog-org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'dialog-org-secret'
 		});
 		const env = {
 			...TEST_ENV,
@@ -354,29 +354,29 @@ describe('LinkedIn org-app credentials', () => {
 		};
 		const { secrets } = await platformCredentialStatus(db, env);
 		expect(secrets.LINKEDIN_CLIENT_ID).toBe(true);
-		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
-		expect(secrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+		expect(secrets.LINKEDIN_PAGE_CLIENT_ID).toBe(true);
+		expect(secrets.LINKEDIN_PAGE_CLIENT_SECRET).toBe(true);
 	});
 
 	// The dialog's shadow warning reads envSecrets: a pair saved in the dialog
 	// while the same names sit in Worker secrets is stored but never resolved.
 	it('flags env-covered org names when a dialog-saved org pair is shadowed', async () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
-			LINKEDIN_ORG_CLIENT_ID: 'dialog-org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'dialog-org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'dialog-org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'dialog-org-secret'
 		});
 		const env = {
 			...TEST_ENV,
-			LINKEDIN_ORG_CLIENT_ID: 'env-org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'env-org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'env-org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'env-org-secret'
 		};
 		const { secrets, envSecrets } = await platformCredentialStatus(db, env);
-		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
-		expect(envSecrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
-		expect(envSecrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+		expect(secrets.LINKEDIN_PAGE_CLIENT_ID).toBe(true);
+		expect(envSecrets.LINKEDIN_PAGE_CLIENT_ID).toBe(true);
+		expect(envSecrets.LINKEDIN_PAGE_CLIENT_SECRET).toBe(true);
 		// The env pair is what resolves, so the stored one sits unused.
 		const resolved = await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES);
-		expect(resolved?.LINKEDIN_ORG_CLIENT_ID).toBe('env-org-id');
+		expect(resolved?.LINKEDIN_PAGE_CLIENT_ID).toBe('env-org-id');
 	});
 
 	// The dialog's shadow warning fires only when the FULL set is in env: a
@@ -384,17 +384,17 @@ describe('LinkedIn org-app credentials', () => {
 	// blob, and the dialog's values are what connect uses.
 	it('lets the stored org pair resolve when env holds only half of it', async () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
-			LINKEDIN_ORG_CLIENT_ID: 'stored-org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'stored-org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'stored-org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'stored-org-secret'
 		});
-		const env = { ...TEST_ENV, LINKEDIN_ORG_CLIENT_ID: 'partial-env-id' };
+		const env = { ...TEST_ENV, LINKEDIN_PAGE_CLIENT_ID: 'partial-env-id' };
 		const { envSecrets } = await platformCredentialStatus(db, env);
-		expect(envSecrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
-		expect(envSecrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(false);
+		expect(envSecrets.LINKEDIN_PAGE_CLIENT_ID).toBe(true);
+		expect(envSecrets.LINKEDIN_PAGE_CLIENT_SECRET).toBe(false);
 		const resolved = await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES);
 		expect(resolved).toEqual({
-			LINKEDIN_ORG_CLIENT_ID: 'stored-org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'stored-org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'stored-org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'stored-org-secret'
 		});
 	});
 });

@@ -56,7 +56,7 @@ export const LINKEDIN_ORG_CALLBACK_PATH = '/api/connections/linkedin/org/callbac
 export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 	linkedin: {
 		secrets: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
-		optionalSecrets: ['LINKEDIN_ORG_CLIENT_ID', 'LINKEDIN_ORG_CLIENT_SECRET'],
+		optionalSecrets: ['LINKEDIN_PAGE_CLIENT_ID', 'LINKEDIN_PAGE_CLIENT_SECRET'],
 		callbackPath: '/api/connections/linkedin/callback',
 		// The company-page app authorizes on its own callback, so the operator
 		// registers it beside the member callback. The provider imports this same
@@ -68,7 +68,7 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows. To post to LinkedIn Pages too, create a second app whose only product is the Community Management API — LinkedIn requires that product to be alone on its app — and enter its credentials below.',
 		redirectField: 'the Auth tab → Authorized redirect URLs for your app',
 		docsAnchor: 'linkedin',
-		note: 'LinkedIn Page posting runs on the second app: LINKEDIN_ORG_CLIENT_ID and LINKEDIN_ORG_CLIENT_SECRET come from an app whose only product is the Community Management API.'
+		note: 'LinkedIn Page posting runs on the second app: LINKEDIN_PAGE_CLIENT_ID and LINKEDIN_PAGE_CLIENT_SECRET come from an app whose only product is the Community Management API.'
 	},
 	threads: {
 		secrets: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],
@@ -174,10 +174,10 @@ export function platformSecretNames(id: OAuthPlatformId): readonly string[] {
 /** What a form field for the secret is called, in the provider console's own
  *  words: `X_CLIENT_SECRET` is "Client secret", `THREADS_APP_ID` is "App ID".
  *  The LinkedIn tabs carry the profile/Page context, so the Page app's names
- *  drop the "org" segment and read like every other platform's fields. */
+ *  drop the "page" segment and read like every other platform's fields. */
 export function secretLabel(name: string): string {
 	const words = name.split('_').slice(1).join(' ').toLowerCase();
-	const label = words.replace(/^org /, '').replace(/\bid\b/, 'ID');
+	const label = words.replace(/^(?:org|page) /, '').replace(/\bid\b/, 'ID');
 	return label.charAt(0).toUpperCase() + label.slice(1);
 }
 

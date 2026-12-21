@@ -97,8 +97,8 @@ describe('linkedin company-page connect routes', () => {
 		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
 			LINKEDIN_CLIENT_ID: 'member-id',
 			LINKEDIN_CLIENT_SECRET: 'member-secret',
-			LINKEDIN_ORG_CLIENT_ID: 'org-id',
-			LINKEDIN_ORG_CLIENT_SECRET: 'org-secret'
+			LINKEDIN_PAGE_CLIENT_ID: 'org-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'org-secret'
 		});
 		const res = (await linkedinConnectPOST({
 			request: connectRequest({ target: 'organization' }),

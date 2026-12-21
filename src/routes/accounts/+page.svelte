@@ -941,8 +941,8 @@
 	// resolves the two pairs independently.
 	function orgPairReady() {
 		return (
-			Boolean(secretPresence.LINKEDIN_ORG_CLIENT_ID) &&
-			Boolean(secretPresence.LINKEDIN_ORG_CLIENT_SECRET)
+			Boolean(secretPresence.LINKEDIN_PAGE_CLIENT_ID) &&
+			Boolean(secretPresence.LINKEDIN_PAGE_CLIENT_SECRET)
 		);
 	}
 

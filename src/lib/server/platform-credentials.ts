@@ -225,8 +225,8 @@ export async function savePlatformCredentials(
 	// an instance that only posts to company pages never sets the member pair.
 	const orgPairComplete =
 		id === 'linkedin' &&
-		Boolean(inputValues.LINKEDIN_ORG_CLIENT_ID) &&
-		Boolean(inputValues.LINKEDIN_ORG_CLIENT_SECRET);
+		Boolean(inputValues.LINKEDIN_PAGE_CLIENT_ID) &&
+		Boolean(inputValues.LINKEDIN_PAGE_CLIENT_SECRET);
 	if (missing.length && !orgPairComplete) throw new Error(`Missing ${missing.join(', ')}`);
 	// The member and org pairs are independent apps kept in one blob, so a save
 	// that carries one pair must not wipe the other: layer the input over what is

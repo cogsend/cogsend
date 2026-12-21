@@ -18,7 +18,7 @@ import { SESSION_COOKIE } from '#lib/server/auth.js';
 import { bindOAuthState } from '#lib/server/oauth-state.js';
 import { requireSession } from '#lib/server/require.js';
 
-const ORG_SECRET_NAMES = ['LINKEDIN_ORG_CLIENT_ID', 'LINKEDIN_ORG_CLIENT_SECRET'] as const;
+const PAGE_SECRET_NAMES = ['LINKEDIN_PAGE_CLIENT_ID', 'LINKEDIN_PAGE_CLIENT_SECRET'] as const;
 
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 	try {
@@ -39,7 +39,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 				locals.db,
 				locals.env,
 				'linkedin',
-				ORG_SECRET_NAMES
+				PAGE_SECRET_NAMES
 			);
 			if (!org)
 				return fail(
@@ -48,16 +48,16 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 					{
 						code: 'platform_not_configured',
 						platform: 'linkedin',
-						secrets: [...ORG_SECRET_NAMES]
+						secrets: [...PAGE_SECRET_NAMES]
 					}
 				);
 			await locals.db.insert(oauthPending).values({
 				id: state,
 				userId: user.id,
 				instanceUrl: 'linkedin_org',
-				clientId: org.LINKEDIN_ORG_CLIENT_ID,
+				clientId: org.LINKEDIN_PAGE_CLIENT_ID,
 				clientSecretEnc: await encryptSecret(
-					org.LINKEDIN_ORG_CLIENT_SECRET,
+					org.LINKEDIN_PAGE_CLIENT_SECRET,
 					locals.env.APP_ENCRYPTION_KEY
 				),
 				expiresAt: new Date(Date.now() + OAUTH_PENDING_TTL_MS),
@@ -65,7 +65,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 			});
 			return ok({
 				authorizeUrl: linkedinAuthorizeUrl(
-					org.LINKEDIN_ORG_CLIENT_ID,
+					org.LINKEDIN_PAGE_CLIENT_ID,
 					locals.env.APP_URL,
 					bound,
 					[...LINKEDIN_ORG_SCOPES],

@@ -61,7 +61,7 @@ The dialog's first step has **Copy the agent prompt**: instructions for a browse
    switch to the **LinkedIn Page** tab, or set it with the command:
 
    ```sh
-   npm run secrets:put LINKEDIN_ORG_CLIENT_ID LINKEDIN_ORG_CLIENT_SECRET
+   npm run secrets:put LINKEDIN_PAGE_CLIENT_ID LINKEDIN_PAGE_CLIENT_SECRET
    ```
 
    CogSend then lists the pages where you hold the ADMINISTRATOR role and posts
