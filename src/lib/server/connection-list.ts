@@ -8,6 +8,70 @@ import type { ConnectionCredentials } from './providers/types';
 import { decryptJson } from './crypto';
 import { serializeConnection } from './serialize';
 
+/**
+ * LinkedIn Page rows store the logo's asset URN in avatarUrl, because the
+ * Images API's downloadUrl expires and the URN does not. Every surface that
+ * ships connection rows to the client must pass them through here first: a
+ * URN leaves as a resolved display URL, or as null when it cannot resolve —
+ * never as the raw identifier. Fail soft per row: a dead token or a bad
+ * batch response degrades that one avatar to the UI's initials fallback.
+ */
+export async function resolveConnectionAvatars<
+	T extends { id: string; platform: string; avatarUrl: string | null }
+>(db: AppDb, env: AppEnv, rows: readonly T[]): Promise<T[]> {
+	const isLogoRow = (row: { platform: string; avatarUrl: string | null }): boolean =>
+		row.platform === 'linkedin' &&
+		typeof row.avatarUrl === 'string' &&
+		row.avatarUrl.startsWith('urn:');
+	const logoRows = rows.filter((row): row is T & { avatarUrl: string } => isLogoRow(row));
+	if (!logoRows.length) return [...rows];
+	const stored = await db
+		.select({ id: connections.id, credentialsEncrypted: connections.credentialsEncrypted })
+		.from(connections)
+		.where(
+			inArray(
+				connections.id,
+				logoRows.map((row) => row.id)
+			)
+		);
+	// One batched Images call per distinct token: pages connected from the same
+	// picker submission share a token, so they resolve together, and a doomed
+	// token is spent once instead of once per row.
+	const byToken = new Map<string, (typeof logoRows)[number][]>();
+	for (const row of logoRows) {
+		const cred = stored.find((c) => c.id === row.id);
+		if (!cred) continue;
+		try {
+			const creds = await decryptJson<ConnectionCredentials>(
+				cred.credentialsEncrypted,
+				env.APP_ENCRYPTION_KEY
+			);
+			if (!creds.accessToken) continue;
+			const list = byToken.get(creds.accessToken) ?? [];
+			list.push(row);
+			byToken.set(creds.accessToken, list);
+		} catch {
+			/* undecryptable blob: this row keeps the null avatar */
+		}
+	}
+	const logoUrls = new Map<string, string>();
+	await Promise.all(
+		[...byToken].map(async ([token, list]) => {
+			const resolved = await linkedinResolveLogoUrls(
+				list.map((row) => row.avatarUrl),
+				token
+			);
+			for (const row of list) {
+				const url = resolved.get(row.avatarUrl);
+				if (url) logoUrls.set(row.id, url);
+			}
+		})
+	);
+	return rows.map((row) =>
+		isLogoRow(row) ? { ...row, avatarUrl: logoUrls.get(row.id) ?? null } : row
+	);
+}
+
 /** Accounts the UI and `GET /api/connections` both show. Same payload either way. */
 export async function listConnections(db: AppDb, env: AppEnv, userId: string) {
 	const rows = await db
@@ -27,55 +91,9 @@ export async function listConnections(db: AppDb, env: AppEnv, userId: string) {
 		.orderBy(desc(connections.createdAt));
 	const { configured, secrets, envSecrets, sources, storedPairs, savedClientIds } =
 		await platformCredentialStatus(db, env);
-	// LinkedIn Page rows store the logo's asset URN in avatarUrl, because the
-	// Images API's downloadUrl expires and the URN does not. Resolve it to a
-	// display URL here so neither the accounts page nor GET /api/connections
-	// ever ships the URN. Fail soft both ways: an unresolvable row gets null
-	// and the UI's initials avatar, never a broken image or a failed load.
-	const logoRows = rows.filter(
-		(row): row is (typeof rows)[number] & { avatarUrl: string } =>
-			row.platform === 'linkedin' &&
-			typeof row.avatarUrl === 'string' &&
-			row.avatarUrl.startsWith('urn:')
-	);
-	const logoUrls = new Map<string, string>();
-	if (logoRows.length) {
-		const stored = await db
-			.select({ id: connections.id, credentialsEncrypted: connections.credentialsEncrypted })
-			.from(connections)
-			.where(
-				inArray(
-					connections.id,
-					logoRows.map((row) => row.id)
-				)
-			);
-		await Promise.all(
-			logoRows.map(async (row) => {
-				const cred = stored.find((c) => c.id === row.id);
-				if (!cred) return;
-				try {
-					const creds = await decryptJson<ConnectionCredentials>(
-						cred.credentialsEncrypted,
-						env.APP_ENCRYPTION_KEY
-					);
-					if (!creds.accessToken) return;
-					const resolved = await linkedinResolveLogoUrls([row.avatarUrl], creds.accessToken);
-					const url = resolved.get(row.avatarUrl);
-					if (url) logoUrls.set(row.id, url);
-				} catch {
-					/* undecryptable blob or dead token: the avatar keeps its fallback */
-				}
-			})
-		);
-	}
+	const displayRows = await resolveConnectionAvatars(db, env, rows);
 	return {
-		connections: rows.map((row) => {
-			const serialized = serializeConnection(row);
-			if (row.platform === 'linkedin' && row.avatarUrl?.startsWith('urn:')) {
-				return { ...serialized, avatarUrl: logoUrls.get(row.id) ?? null };
-			}
-			return serialized;
-		}),
+		connections: displayRows.map(serializeConnection),
 		configured,
 		secrets,
 		envSecrets,

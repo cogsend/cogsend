@@ -1107,7 +1107,7 @@ export async function deleteDraft(ctx: OperationContext, userId: string, draftId
 }
 
 export function listQueue(ctx: OperationContext, userId: string, limit: number) {
-	return loadQueueList(ctx.db, userId, limit);
+	return loadQueueList(ctx.db, ctx.env, userId, limit);
 }
 
 export async function listMedia(
@@ -1256,5 +1256,5 @@ export async function getInsights(
 ) {
 	const zone = parseTimeZone(input.tz) ?? fallbackTimeZone;
 	const daysRaw = input.days === undefined || input.days === null ? null : String(input.days);
-	return loadInsights(ctx.db, userId, daysRaw, zone);
+	return loadInsights(ctx.db, ctx.env, userId, daysRaw, zone);
 }

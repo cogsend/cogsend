@@ -7,7 +7,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	try {
 		const [drafts, queue] = await Promise.all([
 			loadDraftSummaries(locals.db, user.id),
-			loadQueueList(locals.db, user.id)
+			loadQueueList(locals.db, locals.env, user.id)
 		]);
 		return {
 			drafts: drafts.drafts,

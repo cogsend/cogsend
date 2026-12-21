@@ -355,6 +355,19 @@ describe('linkedinResolveLogoUrls', () => {
 		expect(map.get('urn:li:digitalmediaAsset:D560Bmissing')).toBeUndefined();
 	});
 
+	it('passes an already image-shaped URN through without re-typing', async () => {
+		let requested = '';
+		const fetchImpl: FetchLike = async (input) => {
+			requested = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			return Response.json({
+				results: { 'urn:li:image:D560Babc': { downloadUrl: 'https://media.licdn.com/dms/image/a' } }
+			});
+		};
+		const map = await linkedinResolveLogoUrls(['urn:li:image:D560Babc'], 'tok', fetchImpl);
+		expect(map.get('urn:li:image:D560Babc')).toBe('https://media.licdn.com/dms/image/a');
+		expect(requested).toContain('urn%3Ali%3Aimage%3AD560Babc');
+	});
+
 	it('does not fetch at all when no stored URN survives the filter', async () => {
 		const fetchImpl: FetchLike = async () => {
 			throw new Error('must not fetch');

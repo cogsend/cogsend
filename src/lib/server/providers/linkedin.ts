@@ -1061,7 +1061,14 @@ export async function linkedinResolveLogoUrls(
 	const unique = [...new Set(urns)].filter((u) => typeof u === 'string' && u.startsWith('urn:'));
 	const resolved = new Map<string, string>();
 	if (!unique.length) return resolved;
-	const byImageUrn = new Map(unique.map((u) => [u.replace(/^urn:li:[^:]+:/, 'urn:li:image:'), u]));
+	// Stored URNs are digitalmediaAsset keys; an image-shaped URN (if one is
+	// ever stored) passes through instead of colliding with a re-typed twin.
+	const byImageUrn = new Map(
+		unique.map((u) => [
+			u.startsWith('urn:li:image:') ? u : u.replace(/^urn:li:[^:]+:/, 'urn:li:image:'),
+			u
+		])
+	);
 	try {
 		const res = await fetchImpl(
 			`https://api.linkedin.com/rest/images?ids=List(${[...byImageUrn.keys()]

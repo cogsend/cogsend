@@ -79,6 +79,30 @@ describe('listConnections LinkedIn logo resolution', () => {
 		expect(result.connections[0].avatarUrl).toBeNull();
 	});
 
+	it('resolves rows sharing a token in one batched call', async () => {
+		await seed();
+		const idA = await addLinkedinRow('urn:li:digitalmediaAsset:Aaa');
+		const idB = await addLinkedinRow('urn:li:digitalmediaAsset:BBB');
+		const fetchStub = vi.fn(async (_input: unknown) =>
+			Response.json({
+				results: {
+					'urn:li:image:Aaa': { downloadUrl: 'https://media.licdn.com/dms/image/a' },
+					'urn:li:image:BBB': { downloadUrl: 'https://media.licdn.com/dms/image/b' }
+				}
+			})
+		);
+		vi.stubGlobal('fetch', fetchStub);
+		const result = await listConnections(db, TEST_ENV, userId);
+		// Both rows carry the same token, so one batched Images call covers them.
+		expect(fetchStub).toHaveBeenCalledTimes(1);
+		const requested = String(fetchStub.mock.calls[0]?.[0]);
+		expect(requested).toContain('urn%3Ali%3Aimage%3AAaa');
+		expect(requested).toContain('urn%3Ali%3Aimage%3ABBB');
+		const byId = new Map(result.connections.map((c) => [c.id, c.avatarUrl]));
+		expect(byId.get(idA)).toBe('https://media.licdn.com/dms/image/a');
+		expect(byId.get(idB)).toBe('https://media.licdn.com/dms/image/b');
+	});
+
 	it('passes a non-URN avatar through untouched without fetching', async () => {
 		await seed();
 		await addLinkedinRow('https://media.example.com/facebook.png');
