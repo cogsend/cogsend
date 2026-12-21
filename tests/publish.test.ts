@@ -908,6 +908,7 @@ describe('publishTarget integration', () => {
 		});
 
 		expect(result.status).toBe('published');
+		expect(result.remotePostId).toBe('urn:li:share:7000000000000000000');
 		expect(posts).toHaveLength(1);
 		expect(posts[0].author).toBe('urn:li:organization:117184174');
 	});
