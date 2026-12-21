@@ -596,10 +596,13 @@
 			if (!res.ok) throw new Error(payload.error || 'Could not save the credentials');
 			appForm = {};
 			applyCredentialStatus(payload);
-			// A pair saved while the same names sit in Worker secrets is stored
-			// but never resolved. Stay on the tab with the warning rather than
-			// connecting with the env pair unnoticed.
-			const shadowed = tabNames.some((name) => envSecretPresence[name]);
+			// A pair saved while the full set sits in Worker secrets is stored
+			// but never resolved: every resolution path needs the whole set
+			// from env before it falls back to the stored blob. Stay on the tab
+			// with the warning rather than connecting with the env pair
+			// unnoticed. A partial env set does not shadow, so the saved pair
+			// resolves and connecting proceeds.
+			const shadowed = tabNames.every((name) => envSecretPresence[name]);
 			if (shadowed) {
 				appFormWarning = `Worker secrets already cover ${tabNames.join(' and ')} and keep winning, so the values you entered are stored but not used. Remove the Worker secrets to use them.`;
 				return;
@@ -1319,7 +1322,7 @@
 									? orgPairReady()
 										? 'LinkedIn Page app credentials'
 										: "LinkedIn Page isn't enabled yet"
-									: savedHere
+									: configured[panel]
 										? 'LinkedIn app credentials'
 										: "LinkedIn isn't enabled yet"}
 							{:else}
@@ -1330,9 +1333,18 @@
 						</h3>
 						<p class="text-xs font-medium text-stone-500">
 							{#if panel === 'linkedin' && setupTab === 'page'}
-								{orgPairReady()
-									? 'The LinkedIn Page app credentials are set. Enter new ones to replace them.'
-									: 'LinkedIn Page posting runs on a second app whose only product is the Community Management API. Create it, then enter its credentials here.'}
+								{#if (setup.optionalSecrets ?? []).every((name) => envSecretPresence[name])}
+									Set with Worker secrets on this instance. Remove them there to use credentials
+									entered here.
+								{:else if orgPairReady()}
+									The LinkedIn Page app credentials are set. Enter new ones to replace them.
+								{:else}
+									LinkedIn Page posting runs on a second app whose only product is the Community
+									Management API. Create it, then enter its credentials here.
+								{/if}
+							{:else if credentialSources[panel] === 'env'}
+								Set with Worker secrets on this instance. Remove them there to use credentials
+								entered here.
 							{:else if savedHere}
 								Saved on this instance{savedClientIds[panel]
 									? ` (client ID ending ${savedClientIds[panel]})`
@@ -1512,8 +1524,10 @@
 								</form>
 							</details>
 							<!-- Secrets need a checkout or the dashboard; a Deploy-button
-							     install has the form above, which needs neither. -->
-							{#if !buttonInstall}
+							     install has the form above, which needs neither. With every
+							     name already set there is nothing to put, and the command
+							     would render with an empty name list. -->
+							{#if !buttonInstall && missing.length}
 								<details class="group">
 									<summary
 										data-testid="setup-step-3"

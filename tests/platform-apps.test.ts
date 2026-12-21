@@ -378,4 +378,23 @@ describe('LinkedIn org-app credentials', () => {
 		const resolved = await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES);
 		expect(resolved?.LINKEDIN_ORG_CLIENT_ID).toBe('env-org-id');
 	});
+
+	// The dialog's shadow warning fires only when the FULL set is in env: a
+	// partial env set does not shadow, resolution falls back to the stored
+	// blob, and the dialog's values are what connect uses.
+	it('lets the stored org pair resolve when env holds only half of it', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_ORG_CLIENT_ID: 'stored-org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'stored-org-secret'
+		});
+		const env = { ...TEST_ENV, LINKEDIN_ORG_CLIENT_ID: 'partial-env-id' };
+		const { envSecrets } = await platformCredentialStatus(db, env);
+		expect(envSecrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
+		expect(envSecrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(false);
+		const resolved = await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES);
+		expect(resolved).toEqual({
+			LINKEDIN_ORG_CLIENT_ID: 'stored-org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'stored-org-secret'
+		});
+	});
 });
