@@ -14,7 +14,6 @@
 		callbackUri,
 		emptyStateSentence,
 		isOAuthPlatform,
-		missingSecrets,
 		needsSetup,
 		platformSecretNames,
 		secretsPutCommandFor,
@@ -105,6 +104,11 @@
 	// client id that is already uploaded.
 	// svelte-ignore state_referenced_locally
 	let secretPresence = $state<Record<string, boolean>>(data.secrets ?? {});
+	// Per-secret presence in the Worker secrets specifically, so the dialog can
+	// warn when a pair saved in the form is shadowed by env values that keep
+	// winning.
+	// svelte-ignore state_referenced_locally
+	let envSecretPresence = $state<Record<string, boolean>>(data.envSecrets ?? {});
 	// Where each platform's app credentials come from: Worker secrets, or the
 	// form in the setup panel. Only the form's own can be changed from here.
 	// svelte-ignore state_referenced_locally
@@ -132,6 +136,14 @@
 	let appForm = $state<Record<string, string>>({});
 	let appFormBusy = $state(false);
 	let appFormError = $state<string | null>(null);
+	// Set after a save lands while Worker secrets cover the same names: the
+	// values are stored but never resolved, and the dialog says so instead of
+	// connecting with the env pair unnoticed.
+	let appFormWarning = $state<string | null>(null);
+	// Which LinkedIn app the open setup panel collects credentials for: the
+	// active tab carries it, the profile tab the member app, the Page tab the
+	// second app. Other platforms ignore it.
+	let setupTab = $state<'profile' | 'page'>('profile');
 	let handle = $state('');
 	let appPassword = $state('');
 	let telegramBotToken = $state('');
@@ -235,7 +247,7 @@
 		{
 			id: 'linkedin',
 			name: 'LinkedIn',
-			description: 'Connect your personal or company page',
+			description: 'Connect your profile or a LinkedIn Page',
 			form: null
 		},
 		{
@@ -373,7 +385,7 @@
 				// route answers with a code, so this opens the setup steps instead
 				// of a red banner naming environment variables.
 				if (payload.code === 'platform_not_configured' && isOAuthPlatform(platform)) {
-					showSetupPanel(platform);
+					showSetupPanel(platform, body.target === 'organization' ? 'page' : 'profile');
 					loading = false;
 					return;
 				}
@@ -486,6 +498,13 @@
 			modalForm = found.form;
 			return;
 		}
+		// The LinkedIn dialog is a two-tab hub (profile and Page), so its tile
+		// opens the dialog even when the member pair is configured; every other
+		// platform connects straight away once it has credentials.
+		if (id === 'linkedin') {
+			showSetupPanel('linkedin');
+			return;
+		}
 		// A platform this deployment has no credentials for cannot be connected,
 		// so say what it needs instead of requesting an authorize URL.
 		if (needsSetup(id, configured)) {
@@ -503,24 +522,38 @@
 		showConnectDialog = true;
 	}
 
-	function showSetupPanel(platform: OAuthPlatformId) {
+	function showSetupPanel(platform: OAuthPlatformId, tab: 'profile' | 'page' = 'profile') {
 		clearErrors();
 		appForm = {};
 		appFormError = null;
+		appFormWarning = null;
+		setupTab = tab;
 		modalForm = 'none';
 		setupPanel = platform;
 		showConnectDialog = true;
+	}
+
+	function switchSetupTab(tab: 'profile' | 'page') {
+		setupTab = tab;
+		appFormError = null;
+		appFormWarning = null;
+	}
+
+	function connectLinkedIn(target: 'profile' | 'page') {
+		void connectOAuth('linkedin', target === 'page' ? { target: 'organization' } : {});
 	}
 
 	/** The presence map and sources the platform-apps route answers with. */
 	function applyCredentialStatus(payload: {
 		configured?: typeof configured;
 		secrets?: Record<string, boolean>;
+		envSecrets?: Record<string, boolean>;
 		sources?: typeof credentialSources;
 		savedClientIds?: typeof savedClientIds;
 	}) {
 		if (payload.configured) configured = payload.configured;
 		if (payload.secrets) secretPresence = payload.secrets;
+		if (payload.envSecrets) envSecretPresence = payload.envSecrets;
 		if (payload.sources) credentialSources = payload.sources;
 		if (payload.savedClientIds) savedClientIds = payload.savedClientIds;
 	}
@@ -529,9 +562,18 @@
 		e.preventDefault();
 		appFormBusy = true;
 		appFormError = null;
+		appFormWarning = null;
 		try {
+			// The LinkedIn form collects the open tab's pair; other platforms
+			// collect every name they read.
+			const tabNames =
+				platform === 'linkedin'
+					? setupTab === 'page'
+						? (PLATFORM_SETUP.linkedin.optionalSecrets ?? [])
+						: PLATFORM_SETUP.linkedin.secrets
+					: platformSecretNames(platform);
 			const values: Record<string, string> = {};
-			for (const name of platformSecretNames(platform)) {
+			for (const name of tabNames) {
 				const value = (appForm[name] ?? '').trim();
 				if (value) values[name] = value;
 			}
@@ -544,13 +586,25 @@
 			if (!res.ok) throw new Error(payload.error || 'Could not save the credentials');
 			appForm = {};
 			applyCredentialStatus(payload);
-			setupPanel = null;
-			// Auto-connect only once the platform's required pair is present: a
-			// LinkedIn save carrying only the org pair has nothing to connect as
-			// a member, and the company-page action is the next step there.
+			// A pair saved while the same names sit in Worker secrets is stored
+			// but never resolved. Stay on the tab with the warning rather than
+			// connecting with the env pair unnoticed.
+			const shadowed = tabNames.some((name) => envSecretPresence[name]);
+			if (shadowed) {
+				appFormWarning = `Worker secrets already cover ${tabNames.join(' and ')} and keep winning, so the values you entered are stored but not used. Remove the Worker secrets to use them.`;
+				return;
+			}
+			// Connect as the tab that saved: the Page tab connects the second
+			// app, every other save connects as the member pair.
 			const present = (payload.secrets ?? {}) as Record<string, boolean>;
-			const requiredPresent = PLATFORM_SETUP[platform].secrets.every((name) => present[name]);
-			if (requiredPresent) await connectOAuth(platform, {});
+			const requiredPresent = tabNames.every((name) => present[name]);
+			setupPanel = null;
+			if (requiredPresent) {
+				await connectOAuth(
+					platform,
+					platform === 'linkedin' && setupTab === 'page' ? { target: 'organization' } : {}
+				);
+			}
 		} catch (e) {
 			appFormError = humanizeError(e instanceof Error ? e.message : 'Failed');
 		} finally {
@@ -813,14 +867,14 @@
 			);
 			const payload = await res.json().catch(() => ({}));
 			if (!res.ok) {
-				err = humanizeError(payload.error || 'Could not load LinkedIn company pages');
+				err = humanizeError(payload.error || 'Could not load your LinkedIn Pages');
 				return;
 			}
 			const list = Array.isArray(payload.organizations)
 				? (payload.organizations as LinkedinOrgChoice[])
 				: [];
 			if (!list.length) {
-				err = 'No LinkedIn company pages available to connect';
+				err = 'No LinkedIn Pages available to connect';
 				return;
 			}
 			liPickPendingId = pendingId;
@@ -829,7 +883,7 @@
 			openConnectDialog();
 			modalForm = 'linkedin_orgs';
 		} catch {
-			err = 'Could not load LinkedIn company pages — try connecting again';
+			err = 'Could not load your LinkedIn Pages — try connecting again';
 		} finally {
 			loading = false;
 		}
@@ -856,7 +910,7 @@
 			});
 			const payload = await res.json().catch(() => ({}));
 			if (!res.ok) {
-				dialogErr = humanizeError(payload.error || 'Could not connect selected company pages');
+				dialogErr = humanizeError(payload.error || 'Could not connect selected LinkedIn Pages');
 				return;
 			}
 			const count = Number(payload.connected ?? liSelectedOrgIds.length);
@@ -864,33 +918,23 @@
 			liOrgs = [];
 			liSelectedOrgIds = [];
 			closeConnectDialog();
-			msg = count === 1 ? 'Connected LinkedIn company page' : `Connected ${count} company pages`;
+			msg = count === 1 ? 'Connected LinkedIn Page' : `Connected ${count} LinkedIn Pages`;
 			await load();
 		} catch {
-			dialogErr = 'Could not connect selected company pages — try again';
+			dialogErr = 'Could not connect selected LinkedIn Pages — try again';
 		} finally {
 			loading = false;
 		}
 	}
 
-	// Company-page posting runs on the org app's pair alone: the action stays
-	// reachable while the member pair is missing, because the server resolves
-	// the two pairs independently.
+	// Posting to LinkedIn Pages runs on the org app's pair alone: the Page tab
+	// stays reachable while the member pair is missing, because the server
+	// resolves the two pairs independently.
 	function orgPairReady() {
 		return (
 			Boolean(secretPresence.LINKEDIN_ORG_CLIENT_ID) &&
 			Boolean(secretPresence.LINKEDIN_ORG_CLIENT_SECRET)
 		);
-	}
-
-	function connectLinkedInOrgPage() {
-		// Without the org pair the setup panel is the honest answer, not a
-		// request that can only fail.
-		if (!orgPairReady()) {
-			showSetupPanel('linkedin');
-			return;
-		}
-		void connectOAuth('linkedin', { target: 'organization' });
 	}
 
 	onMount(() => {
@@ -1240,8 +1284,14 @@
 				{#key setupPanel}
 					{@const setup = PLATFORM_SETUP[setupPanel]}
 					{@const secretNames = platformSecretNames(setupPanel)}
-					{@const missing = missingSecrets(setupPanel, secretPresence)}
-					{@const alreadySet = secretNames.filter((name) => secretPresence[name])}
+					{@const tabSecrets =
+						setupPanel === 'linkedin'
+							? setupTab === 'page'
+								? (setup.optionalSecrets ?? [])
+								: setup.secrets
+							: secretNames}
+					{@const missing = tabSecrets.filter((name) => !secretPresence[name])}
+					{@const alreadySet = tabSecrets.filter((name) => secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
 					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
@@ -1249,7 +1299,8 @@
 					{@const agentPrompt = buildAgentPrompt(
 						setupPanel,
 						appUrl || page.url.origin,
-						page.data.appName ?? 'CogSend'
+						page.data.appName ?? 'CogSend',
+						setupTab === 'page' ? 'organization' : 'member'
 					)}
 					<div class="space-y-4" data-testid="platform-setup-panel">
 						<button
@@ -1258,13 +1309,57 @@
 							class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
 							>← All platforms</button
 						>
+						{#if setupPanel === 'linkedin'}
+							<div
+								class="flex gap-1 rounded-full border border-stone-200/80 bg-stone-50 p-1"
+								role="tablist"
+								aria-label="LinkedIn app"
+							>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={setupTab === 'profile'}
+									onclick={() => switchSetupTab('profile')}
+									class="flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition-colors {setupTab ===
+									'profile'
+										? 'bg-stone-900 text-white'
+										: 'text-stone-500 hover:text-stone-900'}"
+									data-testid="linkedin-tab-profile">LinkedIn Profile</button
+								>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={setupTab === 'page'}
+									onclick={() => switchSetupTab('page')}
+									class="flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition-colors {setupTab ===
+									'page'
+										? 'bg-stone-900 text-white'
+										: 'text-stone-500 hover:text-stone-900'}"
+									data-testid="linkedin-tab-page">LinkedIn Page</button
+								>
+							</div>
+						{/if}
 						<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
-							{savedHere
-								? `${platformName(setupPanel)} app credentials`
-								: `${platformName(setupPanel)} isn't enabled yet`}
+							{#if setupPanel === 'linkedin'}
+								{setupTab === 'page'
+									? orgPairReady()
+										? 'LinkedIn Page app credentials'
+										: "LinkedIn Page isn't enabled yet"
+									: savedHere
+										? 'LinkedIn app credentials'
+										: "LinkedIn isn't enabled yet"}
+							{:else}
+								{savedHere
+									? `${platformName(setupPanel)} app credentials`
+									: `${platformName(setupPanel)} isn't enabled yet`}
+							{/if}
 						</h3>
 						<p class="text-xs font-medium text-stone-500">
-							{#if savedHere}
+							{#if setupPanel === 'linkedin' && setupTab === 'page'}
+								{orgPairReady()
+									? 'The LinkedIn Page app credentials are set. Enter new ones to replace them.'
+									: 'LinkedIn Page posting runs on a second app whose only product is the Community Management API. Create it, then enter its credentials here.'}
+							{:else if savedHere}
 								Saved on this instance{savedClientIds[setupPanel]
 									? ` (client ID ending ${savedClientIds[setupPanel]})`
 									: ''}. Enter new ones to replace them, or remove them.
@@ -1273,6 +1368,36 @@
 								here.
 							{/if}
 						</p>
+						{#if setupPanel === 'linkedin' && setupTab === 'profile' && configured.linkedin}
+							<div
+								class="flex items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5"
+							>
+								<p class="text-xs font-medium text-stone-600">
+									The LinkedIn app credentials are set.
+								</p>
+								<button
+									type="button"
+									onclick={() => connectLinkedIn('profile')}
+									class="shrink-0 rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800"
+									data-testid="linkedin-profile-connect">Connect your LinkedIn profile</button
+								>
+							</div>
+						{/if}
+						{#if setupPanel === 'linkedin' && setupTab === 'page' && orgPairReady()}
+							<div
+								class="flex items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5"
+							>
+								<p class="text-xs font-medium text-stone-600">
+									The LinkedIn Page app credentials are set.
+								</p>
+								<button
+									type="button"
+									onclick={() => connectLinkedIn('page')}
+									class="shrink-0 rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800"
+									data-testid="linkedin-page-connect">Connect a LinkedIn Page</button
+								>
+							</div>
+						{/if}
 						{#if buttonInstall && !savedHere}
 							{@render zernioCallout(setupPanel)}
 						{/if}
@@ -1365,20 +1490,18 @@
 									data-testid="setup-app-form"
 									onsubmit={(e) => saveAppCredentials(setupPanel!, e)}
 								>
-									{#each secretNames as secret (secret)}
+									{#each tabSecrets as secret (secret)}
 										{@const optional = setup.optionalSecrets?.includes(secret)}
-										{@const orgPairTyped =
-											Boolean(appForm.LINKEDIN_ORG_CLIENT_ID?.trim()) &&
-											Boolean(appForm.LINKEDIN_ORG_CLIENT_SECRET?.trim())}
+										{@const linkedin = setupPanel === 'linkedin'}
 										<label class="block">
 											<span class="text-[11px] font-bold text-stone-600"
-												>{secretLabel(secret)}{optional ? ' (optional)' : ''}</span
+												>{secretLabel(secret)}{optional && !linkedin ? ' (optional)' : ''}</span
 											>
 											<input
 												type={secret.endsWith('_ID') ? 'text' : 'password'}
 												autocomplete="off"
 												spellcheck="false"
-												required={!optional && !orgPairTyped}
+												required={linkedin || !optional}
 												bind:value={appForm[secret]}
 												class="mt-1 w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2 font-mono text-xs text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
 											/>
@@ -1389,6 +1512,11 @@
 									</p>
 									{#if appFormError}
 										<p class="text-xs font-bold text-red-600" role="alert">{appFormError}</p>
+									{/if}
+									{#if appFormWarning}
+										<p class="text-xs font-bold text-amber-700" role="alert">
+											{appFormWarning}
+										</p>
 									{/if}
 									<div class="flex items-center gap-3">
 										<button
@@ -1522,16 +1650,6 @@
 								</div>
 							{/if}
 						</button>
-						{#if platform.id === 'linkedin' && (orgPairReady() || !needsSetup('linkedin', configured))}
-							<button
-								type="button"
-								class="justify-self-start rounded-full border border-stone-200/80 bg-white px-4 py-2 text-[12px] font-bold text-stone-700 transition-all hover:border-stone-400 hover:text-stone-900"
-								onclick={() => connectLinkedInOrgPage()}
-								data-testid="linkedin-org-connect"
-							>
-								Connect a company page you administer
-							</button>
-						{/if}
 					{/each}
 				</div>
 				{#if (Object.keys(credentialSources) as OAuthPlatformId[]).some((id) => credentialSources[id] === 'app')}
@@ -1862,10 +1980,10 @@
 			{:else if modalForm === 'linkedin_orgs'}
 				<form onsubmit={confirmLinkedinOrgs} class="space-y-3" data-testid="linkedin-org-picker">
 					<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
-						Choose company pages
+						Choose your LinkedIn Pages
 					</h3>
 					<p class="text-xs font-medium text-stone-500">
-						Pick which company pages you want to post to from CogSend.
+						Pick which of your LinkedIn Pages CogSend should post to.
 					</p>
 					<div class="max-h-64 space-y-1.5 overflow-y-auto">
 						{#each liOrgs as o (o.id)}
@@ -1904,8 +2022,8 @@
 						{loading
 							? 'Connecting…'
 							: liSelectedOrgIds.length === 1
-								? 'Connect 1 company page'
-								: `Connect ${liSelectedOrgIds.length} company pages`}
+								? 'Connect 1 LinkedIn Page'
+								: `Connect ${liSelectedOrgIds.length} LinkedIn Pages`}
 					</button>
 				</form>
 			{:else}
