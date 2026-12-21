@@ -151,8 +151,9 @@ export async function resolveOptionalSecretValues(
 
 export type PlatformCredentialStatus = {
 	configured: PlatformConfigured;
-	/** Per secret name: available from the source that will be used, or, for a
-	 *  platform with no complete source, from either one. */
+	/** Per secret name: whether any source has it. Read from every source rather
+	 *  than the winning one alone, because the LinkedIn org pair resolves
+	 *  independently of the member pair that picks the winner. */
 	secrets: Record<string, boolean>;
 	/** Where each configured platform's credentials come from. */
 	sources: Record<OAuthPlatformId, CredentialSource | null>;
@@ -188,9 +189,7 @@ export async function platformCredentialStatus(
 		const savedId = fromApp[PLATFORM_SETUP[id].secrets[0]];
 		savedClientIds[id] = savedId ? savedId.slice(-4) : null;
 		for (const name of platformSecretNames(id)) {
-			secrets[name] = winner
-				? Boolean(winner.values[name])
-				: Boolean(fromEnv[name] || fromApp[name]);
+			secrets[name] = Boolean(fromEnv[name] || fromApp[name]);
 		}
 		configured[id] = platformConfigured(id, secrets);
 	}

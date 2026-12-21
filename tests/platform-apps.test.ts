@@ -316,4 +316,39 @@ describe('LinkedIn org-app credentials', () => {
 			savePlatformCredentials(db, TEST_ENV, 'linkedin', { LINKEDIN_ORG_CLIENT_ID: 'org-id' })
 		).rejects.toThrow(/Missing LINKEDIN_CLIENT_ID/);
 	});
+
+	// The member pair picks the winning source, but the org pair resolves on its
+	// own, so when the two live in different sources the org pair must still report
+	// present or the company-page button dead-ends.
+	it('reports the org pair present when the member pair is in the dialog and the org pair is a Worker secret', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret'
+		});
+		const env = {
+			...TEST_ENV,
+			LINKEDIN_ORG_CLIENT_ID: 'env-org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'env-org-secret'
+		};
+		const { secrets } = await platformCredentialStatus(db, env);
+		expect(secrets.LINKEDIN_CLIENT_ID).toBe(true);
+		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
+		expect(secrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+	});
+
+	it('reports the org pair present when the member pair is a Worker secret and the org pair is in the dialog', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_ORG_CLIENT_ID: 'dialog-org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'dialog-org-secret'
+		});
+		const env = {
+			...TEST_ENV,
+			LINKEDIN_CLIENT_ID: 'env-member-id',
+			LINKEDIN_CLIENT_SECRET: 'env-member-secret'
+		};
+		const { secrets } = await platformCredentialStatus(db, env);
+		expect(secrets.LINKEDIN_CLIENT_ID).toBe(true);
+		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
+		expect(secrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+	});
 });
