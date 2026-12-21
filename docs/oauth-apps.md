@@ -57,8 +57,8 @@ The dialog's first step has **Copy the agent prompt**: instructions for a browse
    authorizes on its own callback, so register
    `{APP_URL}/api/connections/linkedin/org/callback` on that app; the path
    differs from the profile app's. Then give CogSend that app's pair: pick
-   **LinkedIn** in the accounts dialog and open the **LinkedIn Page** tab, or
-   set it with the command:
+   **LinkedIn** in the accounts dialog, open **Enter the app's credentials** and
+   switch to the **LinkedIn Page** tab, or set it with the command:
 
    ```sh
    npm run secrets:put LINKEDIN_ORG_CLIENT_ID LINKEDIN_ORG_CLIENT_SECRET

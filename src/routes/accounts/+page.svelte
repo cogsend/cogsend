@@ -1471,10 +1471,55 @@
 										class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
 									/>
 								</summary>
+								{#if panel === 'linkedin'}
+									<div
+										role="tablist"
+										aria-label="LinkedIn app"
+										class="mx-3 mb-3 grid grid-cols-2 gap-1 rounded-full bg-stone-100 p-1 sm:inline-grid"
+									>
+										<button
+											type="button"
+											role="tab"
+											id="linkedin-tab-profile"
+											aria-selected={setupTab === 'profile'}
+											aria-controls="linkedin-tabpanel"
+											tabindex={setupTab === 'profile' ? 0 : -1}
+											onclick={() => switchSetupTab('profile')}
+											onkeydown={linkedinTabKey}
+											class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
+											'profile'
+												? 'bg-white text-stone-900 shadow-sm'
+												: 'text-stone-500 hover:text-stone-900'}"
+											data-testid="linkedin-tab-profile">LinkedIn Profile</button
+										>
+										<button
+											type="button"
+											role="tab"
+											id="linkedin-tab-page"
+											aria-selected={setupTab === 'page'}
+											aria-controls="linkedin-tabpanel"
+											tabindex={setupTab === 'page' ? 0 : -1}
+											onclick={() => switchSetupTab('page')}
+											onkeydown={linkedinTabKey}
+											class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
+											'page'
+												? 'bg-white text-stone-900 shadow-sm'
+												: 'text-stone-500 hover:text-stone-900'}"
+											data-testid="linkedin-tab-page">LinkedIn Page</button
+										>
+									</div>
+								{/if}
 								<form
 									class="space-y-2 px-3 pb-3"
 									data-testid="setup-app-form"
-									onsubmit={(e) => saveAppCredentials(panel!, e)}
+									id={panel === 'linkedin' ? 'linkedin-tabpanel' : undefined}
+									role={panel === 'linkedin' ? 'tabpanel' : undefined}
+									aria-labelledby={panel === 'linkedin'
+										? setupTab === 'profile'
+											? 'linkedin-tab-profile'
+											: 'linkedin-tab-page'
+										: undefined}
+									onsubmit={(e) => saveAppCredentials(panel, e)}
 								>
 									{#each tabSecrets as secret (secret)}
 										{@const optional = setup.optionalSecrets?.includes(secret)}
@@ -1601,58 +1646,7 @@
 							class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
 							>← All platforms</button
 						>
-						{#if setupPanel === 'linkedin'}
-							<div
-								role="tablist"
-								aria-label="LinkedIn app"
-								class="grid grid-cols-2 gap-1 rounded-full bg-stone-100 p-1 sm:inline-grid"
-							>
-								<button
-									type="button"
-									role="tab"
-									id="linkedin-tab-profile"
-									aria-selected={setupTab === 'profile'}
-									aria-controls="linkedin-tabpanel"
-									tabindex={setupTab === 'profile' ? 0 : -1}
-									onclick={() => switchSetupTab('profile')}
-									onkeydown={linkedinTabKey}
-									class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
-									'profile'
-										? 'bg-white text-stone-900 shadow-sm'
-										: 'text-stone-500 hover:text-stone-900'}"
-									data-testid="linkedin-tab-profile">LinkedIn Profile</button
-								>
-								<button
-									type="button"
-									role="tab"
-									id="linkedin-tab-page"
-									aria-selected={setupTab === 'page'}
-									aria-controls="linkedin-tabpanel"
-									tabindex={setupTab === 'page' ? 0 : -1}
-									onclick={() => switchSetupTab('page')}
-									onkeydown={linkedinTabKey}
-									class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
-									'page'
-										? 'bg-white text-stone-900 shadow-sm'
-										: 'text-stone-500 hover:text-stone-900'}"
-									data-testid="linkedin-tab-page">LinkedIn Page</button
-								>
-							</div>
-						{/if}
-						{#if setupPanel === 'linkedin'}
-							<div
-								role="tabpanel"
-								id="linkedin-tabpanel"
-								aria-labelledby={setupTab === 'profile'
-									? 'linkedin-tab-profile'
-									: 'linkedin-tab-page'}
-								class="space-y-4"
-							>
-								{@render setupContent(setupPanel)}
-							</div>
-						{:else}
-							{@render setupContent(setupPanel)}
-						{/if}
+						{@render setupContent(setupPanel)}
 					</div>
 				{/key}
 			{:else if modalForm === 'none'}

@@ -46,7 +46,7 @@ describe('agent prompt', () => {
 		const org = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend', 'organization');
 		expect(org).toContain('- Client ID');
 		expect(org).not.toContain('- Org client ID');
-		expect(org).toContain('open the "LinkedIn Page" tab');
+		expect(org).toContain('switch to the "LinkedIn Page" tab');
 		// Both prompts name the second app's own callback: registering only the
 		// member URI on it makes the Page authorize hit a redirect mismatch.
 		const orgCallback = 'https://a.example/api/connections/linkedin/org/callback';
