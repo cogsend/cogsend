@@ -209,7 +209,8 @@ const OAUTH_SETUP = [
 		id: 'linkedin',
 		name: 'LinkedIn',
 		secrets: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
-		command: 'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET'
+		command:
+			'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET LINKEDIN_PAGE_CLIENT_ID LINKEDIN_PAGE_CLIENT_SECRET'
 	},
 	{
 		id: 'threads',

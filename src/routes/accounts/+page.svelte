@@ -1308,8 +1308,10 @@
 								? (setup.optionalSecrets ?? [])
 								: setup.secrets
 							: secretNames}
-					{@const missing = tabSecrets.filter((name) => !secretPresence[name])}
-					{@const alreadySet = tabSecrets.filter((name) => secretPresence[name])}
+					// Step 3 lists every name the platform reads, not the open // tab's: its visibility and content
+					must not change when the // tabs switch, or the dialog resizes mid-switch.
+					{@const missing = secretNames.filter((name) => !secretPresence[name])}
+					{@const alreadySet = secretNames.filter((name) => secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
 					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
@@ -1324,50 +1326,52 @@
 						setupTab === 'page' ? 'organization' : 'member'
 					)}
 					{#snippet setupContent(panel: OAuthPlatformId)}
-						<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
-							{#if panel === 'linkedin'}
-								{setupTab === 'page'
-									? orgPairReady()
-										? 'LinkedIn Page app credentials'
-										: "LinkedIn Page isn't enabled yet"
-									: configured[panel]
-										? 'LinkedIn app credentials'
-										: "LinkedIn isn't enabled yet"}
-							{:else}
-								{savedHere
-									? `${platformName(panel)} app credentials`
-									: `${platformName(panel)} isn't enabled yet`}
-							{/if}
-						</h3>
-						<p class="text-xs font-medium text-stone-500">
-							{#if panel === 'linkedin' && setupTab === 'page'}
-								{#if tabSecrets.every((name) => envSecretPresence[name])}
+						<div class="min-h-[4.375rem]">
+							<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
+								{#if panel === 'linkedin'}
+									{setupTab === 'page'
+										? orgPairReady()
+											? 'LinkedIn Page app credentials'
+											: "LinkedIn Page isn't enabled yet"
+										: configured[panel]
+											? 'LinkedIn app credentials'
+											: "LinkedIn isn't enabled yet"}
+								{:else}
+									{savedHere
+										? `${platformName(panel)} app credentials`
+										: `${platformName(panel)} isn't enabled yet`}
+								{/if}
+							</h3>
+							<p class="mt-4 text-xs font-medium text-stone-500">
+								{#if panel === 'linkedin' && setupTab === 'page'}
+									{#if tabSecrets.every((name) => envSecretPresence[name])}
+										Set with Worker secrets on this instance. Remove them there to use credentials
+										entered here.
+									{:else if pagePairStored}
+										Saved on this instance. Enter new ones to replace them, or remove them.
+									{:else if orgPairReady()}
+										One credential comes from Worker secrets and one is saved here. Enter both in
+										one place so one source wins.
+									{:else}
+										LinkedIn Page needs an app of your own. Create it, then enter its credentials
+										here.
+									{/if}
+								{:else if credentialSources[panel] === 'env'}
 									Set with Worker secrets on this instance. Remove them there to use credentials
 									entered here.
-								{:else if pagePairStored}
-									Saved on this instance. Enter new ones to replace them, or remove them.
-								{:else if orgPairReady()}
+								{:else if savedHere}
+									Saved on this instance{savedClientIds[panel]
+										? ` (client ID ending ${savedClientIds[panel]})`
+										: ''}. Enter new ones to replace them, or remove them.
+								{:else if configured[panel]}
 									One credential comes from Worker secrets and one is saved here. Enter both in one
 									place so one source wins.
 								{:else}
-									LinkedIn Page needs an app of your own. Create it, then enter its credentials
+									{platformName(panel)} needs an app of your own. Create it, then enter its credentials
 									here.
 								{/if}
-							{:else if credentialSources[panel] === 'env'}
-								Set with Worker secrets on this instance. Remove them there to use credentials
-								entered here.
-							{:else if savedHere}
-								Saved on this instance{savedClientIds[panel]
-									? ` (client ID ending ${savedClientIds[panel]})`
-									: ''}. Enter new ones to replace them, or remove them.
-							{:else if configured[panel]}
-								One credential comes from Worker secrets and one is saved here. Enter both in one
-								place so one source wins.
-							{:else}
-								{platformName(panel)} needs an app of your own. Create it, then enter its credentials
-								here.
-							{/if}
-						</p>
+							</p>
+						</div>
 						{#if buttonInstall && !savedHere}
 							{@render zernioCallout(panel)}
 						{/if}
