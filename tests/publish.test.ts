@@ -855,6 +855,63 @@ describe('publishTarget integration', () => {
 		expect(creates).toBe(2);
 	});
 
+	it('authors a LinkedIn Page post as the organization URN from its meta', async () => {
+		// The org flow keeps the page identity in meta, not in the credentials
+		// blob: if the pipeline drops organizationUrn on the way to the
+		// provider, the author cannot be resolved and every Page post fails
+		// with "requires personUrn" before any request leaves.
+		const targetId = newId();
+		const now = new Date();
+		const liDraft = await extraDraft('org page probe');
+		const connLi = newId();
+		await db.insert(connections).values({
+			id: connLi,
+			userId,
+			platform: 'linkedin',
+			handle: 'testpage',
+			credentialsEncrypted: await encryptJson(
+				{ accessToken: 'li-token', expiresAt: now.getTime() + 86_400_000 },
+				TEST_ENV.APP_ENCRYPTION_KEY
+			),
+			metaJson: JSON.stringify({
+				maxCharacters: 3000,
+				organizationUrn: 'urn:li:organization:117184174'
+			}),
+			status: 'active',
+			createdAt: now,
+			updatedAt: now
+		});
+		await db.insert(publishTargets).values({
+			id: targetId,
+			draftId: liDraft,
+			connectionId: connLi,
+			status: 'pending',
+			attemptCount: 0,
+			createdAt: now,
+			updatedAt: now
+		});
+
+		const posts: Array<{ author?: string }> = [];
+		const result = await publishTarget(db, TEST_ENV, store, targetId, {
+			now,
+			fetchImpl: async (input, init) => {
+				const url = typeof input === 'string' ? input : input.toString();
+				if (url.includes('/rest/posts')) {
+					posts.push(JSON.parse(String(init?.body)));
+					return new Response(JSON.stringify({}), {
+						status: 201,
+						headers: { 'x-restli-id': 'urn:li:share:7000000000000000000' }
+					});
+				}
+				return new Response('unmocked', { status: 404 });
+			}
+		});
+
+		expect(result.status).toBe('published');
+		expect(posts).toHaveLength(1);
+		expect(posts[0].author).toBe('urn:li:organization:117184174');
+	});
+
 	describe('refreshDraftStatus', () => {
 		async function statusAfter(
 			statuses: Array<{ conn: string; status: string }>,

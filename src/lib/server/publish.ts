@@ -807,7 +807,10 @@ export async function publishTarget(
 				{
 					maxCharacters: meta.maxCharacters,
 					handle: conn.handle || undefined,
-					compactLinks: meta.compactLinks
+					compactLinks: meta.compactLinks,
+					// The org flow keeps the page identity here, not in the
+					// credentials blob; without it a Page post has no author.
+					organizationUrn: meta.organizationUrn
 				},
 				fetchImpl,
 				{
