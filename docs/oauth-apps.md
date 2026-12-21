@@ -101,7 +101,7 @@ Posting to an account you own needs no App Review. The token lasts 60 days and C
 Facebook only lets Pages post through its API; personal profiles cannot be connected.
 
 1. Create an app in the [Meta for Developers](https://developers.facebook.com/apps/) dashboard with the **Manage everything on your Page** use case (or add **Facebook Login for Business**).
-2. Add the `business_management`, `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` permissions. `business_management` is what lets CogSend see Pages owned by a Meta business portfolio; the "Manage everything on your Page" use case includes it by default.
+2. Add the `business_management`, `pages_show_list`, `pages_read_engagement` and `pages_manage_posts` permissions. `business_management` is what lets CogSend see Pages owned by a Meta business portfolio; the **Manage everything on your Page** use case includes it by default. If an older app's login dialog rejects the request with an invalid scope error, its use case is missing one of these permissions: add the **Manage everything on your Page** use case to the app rather than removing a permission.
 3. If the app uses **Facebook Login for Business**, create a configuration carrying those permissions and set `FACEBOOK_LOGIN_CONFIG_ID` to its id: the login dialog requests permissions from that configuration and silently drops them without it. A classic Login app does not need one. Keep the configuration id wherever you keep the app credentials — the two are read from one source, so a dialog-saved id is ignored while the app credentials come from Worker secrets.
 4. Under **Facebook Login → Settings → Valid OAuth Redirect URIs**, enter the redirect URI.
 5. Copy the **App ID** and **App secret** from **App settings → Basic**.
