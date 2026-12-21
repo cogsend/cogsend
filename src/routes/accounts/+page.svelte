@@ -549,10 +549,6 @@
 		document.getElementById(`linkedin-tab-${setupTab}`)?.focus();
 	}
 
-	function connectLinkedIn(target: 'profile' | 'page') {
-		void connectOAuth('linkedin', target === 'page' ? { target: 'organization' } : {});
-	}
-
 	/** The presence map and sources the platform-apps route answers with. */
 	function applyCredentialStatus(payload: {
 		configured?: typeof configured;
@@ -1337,7 +1333,7 @@
 									Set with Worker secrets on this instance. Remove them there to use credentials
 									entered here.
 								{:else if orgPairReady()}
-									The LinkedIn Page app credentials are set. Enter new ones to replace them.
+									Saved on this instance. Enter new ones to replace them.
 								{:else}
 									LinkedIn Page posting runs on a second app whose only product is the Community
 									Management API. Create it, then enter its credentials here.
@@ -1354,36 +1350,6 @@
 								here.
 							{/if}
 						</p>
-						{#if panel === 'linkedin' && setupTab === 'profile' && configured.linkedin}
-							<div
-								class="flex items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5"
-							>
-								<p class="text-xs font-medium text-stone-600">
-									The LinkedIn app credentials are set.
-								</p>
-								<button
-									type="button"
-									onclick={() => connectLinkedIn('profile')}
-									class="shrink-0 rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800"
-									data-testid="linkedin-profile-connect">Connect your LinkedIn profile</button
-								>
-							</div>
-						{/if}
-						{#if panel === 'linkedin' && setupTab === 'page' && orgPairReady()}
-							<div
-								class="flex items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2.5"
-							>
-								<p class="text-xs font-medium text-stone-600">
-									The LinkedIn Page app credentials are set.
-								</p>
-								<button
-									type="button"
-									onclick={() => connectLinkedIn('page')}
-									class="shrink-0 rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800"
-									data-testid="linkedin-page-connect">Connect a LinkedIn Page</button
-								>
-							</div>
-						{/if}
 						{#if buttonInstall && !savedHere}
 							{@render zernioCallout(panel)}
 						{/if}
