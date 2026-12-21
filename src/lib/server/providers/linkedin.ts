@@ -42,7 +42,24 @@ export const LINKEDIN_VIDEO_MIMES = ['video/mp4'];
 export const LINKEDIN_VERSION = '202609';
 const REFRESH_SKEW_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The Community Management API must be the only product on an app, so page
+// posting runs on a second app and authorizes with organization scopes only.
+// The member scopes (openid/profile/email/w_member_social) are what LinkedIn
+// rejects pre-consent on an app that does not carry those products, so the two
+// flows never share a scope set.
+export const LINKEDIN_ORG_SCOPES = [
+	'r_organization_social',
+	'w_organization_social',
+	'rw_organization_admin'
+] as const;
+export const LINKEDIN_ORG_CALLBACK_PATH = '/api/connections/linkedin/org/callback';
+
 function authorUrn(creds: ConnectionCredentials, meta?: ConnectionMeta): string {
+	const organization = meta?.organizationUrn;
+	if (organization)
+		return organization.startsWith('urn:li:organization:')
+			? organization
+			: `urn:li:organization:${organization}`;
 	const urn = creds.personUrn || meta?.personUrn;
 	if (urn) return urn.startsWith('urn:li:person:') ? urn : `urn:li:person:${urn}`;
 	const sub = creds.openIdSub;
@@ -733,9 +750,10 @@ export function linkedinAuthorizeUrl(
 	clientId: string,
 	appUrl: string,
 	state: string,
-	scopes = ['openid', 'profile', 'email', 'w_member_social']
+	scopes = ['openid', 'profile', 'email', 'w_member_social'],
+	callbackPath = '/api/connections/linkedin/callback'
 ): string {
-	const redirect = `${appUrl.replace(/\/$/, '')}/api/connections/linkedin/callback`;
+	const redirect = `${appUrl.replace(/\/$/, '')}${callbackPath}`;
 	const params = new URLSearchParams({
 		response_type: 'code',
 		client_id: clientId,
@@ -837,4 +855,118 @@ export async function linkedinVerify(
 		sub?: string;
 	};
 	return { displayName: me.name, avatarUrl: me.picture, handle: me.email || me.name || me.sub };
+}
+
+/** One company page the connecting member administers, ready to connect. */
+export interface LinkedinOrganizationOption {
+	id: string;
+	name: string;
+	vanityName?: string;
+	authorUrn: string;
+}
+
+/**
+ * The org app carries no OpenID Connect product, so there is no userinfo call
+ * here: the connection is labeled by the organization the ACLs return, not by
+ * the member. Requesting identity scopes this app cannot grant is exactly what
+ * makes LinkedIn reject the authorize before any consent.
+ */
+export async function linkedinExchangeOrgCode(
+	args: {
+		clientId: string;
+		clientSecret: string;
+		code: string;
+		appUrl: string;
+	},
+	fetchImpl: FetchLike = providerFetch
+): Promise<
+	Pick<
+		ConnectionCredentials,
+		'accessToken' | 'refreshToken' | 'expiresAt' | 'tokenType' | 'scopes'
+	>
+> {
+	const redirect = `${args.appUrl.replace(/\/$/, '')}${LINKEDIN_ORG_CALLBACK_PATH}`;
+	const body = new URLSearchParams({
+		grant_type: 'authorization_code',
+		code: args.code,
+		client_id: args.clientId,
+		client_secret: args.clientSecret,
+		redirect_uri: redirect
+	});
+	const res = await fetchImpl('https://www.linkedin.com/oauth/v2/accessToken', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+		body
+	});
+	if (!res.ok)
+		throw Object.assign(
+			new Error(
+				`LinkedIn token exchange failed (${res.status}): ${(await res.text()).slice(0, 300)}`
+			),
+			{ status: res.status }
+		);
+	const tok = (await res.json()) as {
+		access_token?: string;
+		refresh_token?: string;
+		expires_in?: number;
+		scope?: string;
+	};
+	if (!tok.access_token) throw new Error('LinkedIn token exchange returned no access token');
+	return {
+		accessToken: tok.access_token,
+		refreshToken: tok.refresh_token,
+		expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : undefined,
+		tokenType: 'Bearer',
+		scopes: tok.scope ? tok.scope.split(' ') : undefined
+	};
+}
+
+/**
+ * The company pages whose ADMINISTRATOR role the member holds, with each page's
+ * own name. A page whose profile lookup fails still lists, by URN: the ACL is
+ * what decides access, the name is decoration.
+ */
+export async function linkedinOrganizations(
+	token: string,
+	fetchImpl: FetchLike = providerFetch
+): Promise<LinkedinOrganizationOption[]> {
+	const res = await fetchImpl(
+		'https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=100',
+		{ headers: restHeaders(token) }
+	);
+	if (!res.ok)
+		throw Object.assign(
+			new Error(
+				`LinkedIn organization lookup failed (${res.status}): ${(await res.text()).slice(0, 300)}`
+			),
+			{ status: res.status }
+		);
+	const data = (await res.json()) as {
+		elements?: Array<{ organization?: string; organizationTarget?: string }>;
+	};
+	const organizations: LinkedinOrganizationOption[] = [];
+	for (const element of data.elements ?? []) {
+		const urn = element.organizationTarget ?? element.organization;
+		// ACL entries can carry shapes this flow cannot author as; anything but
+		// an organization URN is not connectable, so skip it rather than guess.
+		if (!urn?.startsWith('urn:li:organization:')) continue;
+		const id = urn.split(':').pop();
+		if (!id) continue;
+		let name = 'LinkedIn organization';
+		let vanityName: string | undefined;
+		try {
+			const profile = await fetchImpl(`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`, {
+				headers: restHeaders(token)
+			});
+			if (profile.ok) {
+				const org = (await profile.json()) as { localizedName?: string; vanityName?: string };
+				if (org.localizedName) name = org.localizedName;
+				if (org.vanityName) vanityName = org.vanityName;
+			}
+		} catch {
+			/* keep the URN-only listing */
+		}
+		organizations.push({ id, name, ...(vanityName ? { vanityName } : {}), authorUrn: urn });
+	}
+	return organizations;
 }
