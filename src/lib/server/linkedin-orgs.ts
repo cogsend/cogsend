@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { LINKEDIN_MAX_CHARS } from './providers/linkedin';
 import type { LinkedinOrganizationOption } from './providers/linkedin';
 import { encryptJson } from './crypto';
-import { newId, type AppDb } from './db/client';
+import { newId, parseJson, type AppDb } from './db/client';
 import { connections } from './db/schema';
 import { findExistingConnection } from './oauth-callback';
 
@@ -55,10 +55,17 @@ export async function upsertLinkedinOrgConnection(input: {
 		status: 'active' as const,
 		updatedAt: now
 	};
-	const candidates = await input.db
+	const linkedinRows = await input.db
 		.select()
 		.from(connections)
 		.where(and(eq(connections.userId, input.userId), eq(connections.platform, 'linkedin')));
+	// Only company-page rows are candidates: a member connection is a different
+	// account, and this upsert taking it over — or the member callback taking an
+	// org row over — would swap one kind of connection for the other. The org
+	// rows are the ones whose meta carries an organizationUrn.
+	const candidates = linkedinRows.filter((row) =>
+		Boolean(parseJson<Record<string, unknown>>(row.metaJson, {}).organizationUrn)
+	);
 	const existing = findExistingConnection(
 		candidates,
 		handle,

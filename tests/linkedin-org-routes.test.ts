@@ -187,6 +187,45 @@ describe('linkedin company-page connect routes', () => {
 		expect(leftover).toHaveLength(0);
 	});
 
+	// A member connection is a different account on the same platform, so the
+	// org upsert must not match it — even when the handles collide, which is
+	// exactly when an unguarded match would take the member row over.
+	it('never takes over a member connection when connecting a company page', async () => {
+		const memberId = newId();
+		await db.insert(connections).values({
+			id: memberId,
+			userId,
+			platform: 'linkedin',
+			displayName: 'Li User',
+			handle: 'Mailrith',
+			avatarUrl: null,
+			instanceUrl: null,
+			credentialsEncrypted: await encryptSecret('member-creds', TEST_ENV.APP_ENCRYPTION_KEY),
+			metaJson: JSON.stringify({ personUrn: 'urn:li:person:abc', maxCharacters: 3000 }),
+			status: 'active',
+			createdAt: new Date(),
+			updatedAt: new Date()
+		});
+		const pickId = await seedPickPending(pickBlob());
+		const res = (await organizationsPOST({
+			request: new Request('http://localhost/api/connections/linkedin/organizations', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ pendingId: pickId, organizationIds: ['111'] })
+			}),
+			locals: locals()
+		} as never)) as Response;
+		expect(res.status).toBe(200);
+		const rows = await db.select().from(connections).where(eq(connections.userId, userId));
+		expect(rows).toHaveLength(2);
+		const member = rows.find((r) => r.id === memberId);
+		expect(member).toBeDefined();
+		expect(JSON.parse(member!.metaJson ?? '{}').personUrn).toBe('urn:li:person:abc');
+		expect(member!.displayName).toBe('Li User');
+		const org = rows.find((r) => r.id !== memberId);
+		expect(JSON.parse(org!.metaJson ?? '{}').organizationUrn).toBe('urn:li:organization:111');
+	});
+
 	it('drops the pick pending once used', async () => {
 		const pickId = await seedPickPending(pickBlob());
 		await organizationsPOST({

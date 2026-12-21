@@ -42,6 +42,13 @@ export interface OAuthCallbackOptions {
 	/** Also match an existing row on its instance URL (one row per instance). */
 	matchInstanceUrl?: boolean;
 	/**
+	 * Never match a stored row whose meta carries this key, so a connect cannot
+	 * take over a row belonging to a different flow on the same platform.
+	 * LinkedIn's company-page rows carry `organizationUrn`; the member callback
+	 * excludes them so it only ever revives member connections.
+	 */
+	excludeMetaKey?: string;
+	/**
 	 * The `meta` key holding the platform's own account id. Reconnecting
 	 * matches on it first, so an account whose handle changed revives its row
 	 * (and history) instead of gaining a duplicate. Rows stored before the id
@@ -145,7 +152,7 @@ export function createOAuthCallback(opts: OAuthCallbackOptions): RequestHandler 
 				status: 'active' as const,
 				updatedAt: now
 			};
-			const candidates = await locals.db
+			let candidates = await locals.db
 				.select()
 				.from(connections)
 				.where(
@@ -157,6 +164,15 @@ export function createOAuthCallback(opts: OAuthCallbackOptions): RequestHandler 
 							: [])
 					)
 				);
+			// Drop rows owned by a different flow on this platform (LinkedIn's
+			// company-page rows) before matching, so a member connect can never
+			// revive — let alone overwrite — an organization connection.
+			if (opts.excludeMetaKey) {
+				const excluded = opts.excludeMetaKey;
+				candidates = candidates.filter(
+					(row) => !(excluded in parseJson<Record<string, unknown>>(row.metaJson, {}))
+				);
+			}
 			const existing = findExistingConnection(
 				candidates,
 				exchanged.handle || '',
