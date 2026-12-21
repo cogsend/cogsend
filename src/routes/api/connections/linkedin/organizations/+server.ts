@@ -7,6 +7,7 @@ import {
 	upsertLinkedinOrgConnection,
 	type LinkedinOrgPickBlob
 } from '#lib/server/linkedin-orgs.js';
+import { linkedinResolveLogoUrls } from '#lib/server/providers/linkedin.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import { requireSession } from '#lib/server/require.js';
 
@@ -40,11 +41,18 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			pending.clientSecretEnc,
 			locals.env.APP_ENCRYPTION_KEY
 		);
+		// The picker shows the page logos: stored as asset URNs, resolved here
+		// with the pick's own token. No URNs means no call at all.
+		const urns = blob.organizations.flatMap((o) => (o.avatarUrn ? [o.avatarUrn] : []));
+		const logos = urns.length
+			? await linkedinResolveLogoUrls(urns, blob.accessToken)
+			: new Map<string, string>();
 		return ok({
 			organizations: blob.organizations.map((o) => ({
 				id: o.id,
 				name: o.name,
-				vanityName: o.vanityName ?? null
+				vanityName: o.vanityName ?? null,
+				avatarUrl: (o.avatarUrn && logos.get(o.avatarUrn)) || null
 			}))
 		});
 	} catch (err) {

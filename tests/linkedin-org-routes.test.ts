@@ -226,6 +226,46 @@ describe('linkedin company-page connect routes', () => {
 		expect(JSON.parse(org!.metaJson ?? '{}').organizationUrn).toBe('urn:li:organization:111');
 	});
 
+	it('resolves stored logo URNs to display URLs for the picker', async () => {
+		const fetchImpl = vi.fn(async (input: unknown) => {
+			const url = String(input);
+			if (url.includes('/rest/images')) {
+				return Response.json({
+					results: {
+						'urn:li:image:D560Blogo': { downloadUrl: 'https://media.licdn.com/dms/image/logo' }
+					}
+				});
+			}
+			throw new Error(`unexpected fetch: ${url}`);
+		});
+		vi.stubGlobal('fetch', fetchImpl);
+		const pickId = await seedPickPending(
+			pickBlob({
+				organizations: [{ ...ORG_A, avatarUrn: 'urn:li:digitalmediaAsset:D560Blogo' }, ORG_B]
+			})
+		);
+		const getRes = (await organizationsGET({
+			url: new URL(`http://localhost/api/connections/linkedin/organizations?pending=${pickId}`),
+			locals: locals()
+		} as never)) as Response;
+		expect(getRes.status).toBe(200);
+		const listed = (await getRes.json()) as {
+			organizations: Array<{ id: string; avatarUrl: string | null }>;
+		};
+		expect(listed.organizations).toEqual([
+			{
+				id: '111',
+				name: 'Mailrith',
+				vanityName: null,
+				avatarUrl: 'https://media.licdn.com/dms/image/logo'
+			},
+			{ id: '222', name: 'Formasty', vanityName: null, avatarUrl: null }
+		]);
+		// The batch query must carry re-typed image URNs, never the raw
+		// digitalmediaAsset keys the API rejects.
+		expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('urn%3Ali%3Aimage%3AD560Blogo');
+	});
+
 	it('drops the pick pending once used', async () => {
 		const pickId = await seedPickPending(pickBlob());
 		await organizationsPOST({

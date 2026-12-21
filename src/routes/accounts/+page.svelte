@@ -209,6 +209,7 @@
 		id: string;
 		name: string;
 		vanityName: string | null;
+		avatarUrl: string | null;
 	};
 	let liPickPendingId = $state<string | null>(null);
 	let liOrgs = $state<LinkedinOrgChoice[]>([]);
@@ -2075,6 +2076,7 @@
 									platform="linkedin"
 									displayName={o.name}
 									handle={o.vanityName ?? o.name}
+									avatarUrl={o.avatarUrl}
 									size={32}
 								/>
 								<span class="min-w-0 flex-1">
