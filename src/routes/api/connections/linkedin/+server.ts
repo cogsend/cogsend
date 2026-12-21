@@ -43,7 +43,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 			);
 			if (!org)
 				return fail(
-					'Company-page posting needs the Community Management app: add its client id and secret under the LinkedIn app credentials',
+					'LinkedIn Page posting needs the Community Management app: add its client id and secret under the LinkedIn app credentials',
 					409,
 					{
 						code: 'platform_not_configured',
