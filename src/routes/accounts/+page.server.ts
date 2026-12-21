@@ -30,6 +30,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				x: false
 			},
 			secrets: {},
+			envSecrets: {},
 			sources: {
 				linkedin: null,
 				threads: null,

@@ -155,6 +155,10 @@ export type PlatformCredentialStatus = {
 	 *  than the winning one alone, because the LinkedIn org pair resolves
 	 *  independently of the member pair that picks the winner. */
 	secrets: Record<string, boolean>;
+	/** Per secret name: whether the Worker secrets specifically hold it. Distinct
+	 *  from `secrets` so the dialog can warn when a pair saved there is shadowed
+	 *  by env values that keep winning until the operator removes them. */
+	envSecrets: Record<string, boolean>;
 	/** Where each configured platform's credentials come from. */
 	sources: Record<OAuthPlatformId, CredentialSource | null>;
 	/** For credentials saved in the dialog, the client id's last four
@@ -178,6 +182,7 @@ export async function platformCredentialStatus(
 	}
 	const stored = new Map(rows.map((row) => [row.key, row.value]));
 	const secrets: Record<string, boolean> = {};
+	const envSecrets: Record<string, boolean> = {};
 	const sources = {} as Record<OAuthPlatformId, CredentialSource | null>;
 	const configured = {} as PlatformConfigured;
 	const savedClientIds = {} as Record<OAuthPlatformId, string | null>;
@@ -190,10 +195,11 @@ export async function platformCredentialStatus(
 		savedClientIds[id] = savedId ? savedId.slice(-4) : null;
 		for (const name of platformSecretNames(id)) {
 			secrets[name] = Boolean(fromEnv[name] || fromApp[name]);
+			envSecrets[name] = Boolean(fromEnv[name]);
 		}
 		configured[id] = platformConfigured(id, secrets);
 	}
-	return { configured, secrets, sources, savedClientIds };
+	return { configured, secrets, envSecrets, sources, savedClientIds };
 }
 
 /** True when Worker secrets already configure the platform, which the dialog's

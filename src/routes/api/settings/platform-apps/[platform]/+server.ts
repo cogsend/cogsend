@@ -24,6 +24,7 @@ async function statusFor(locals: App.Locals, id: OAuthPlatformId) {
 		platform: id,
 		configured: status.configured,
 		secrets: status.secrets,
+		envSecrets: status.envSecrets,
 		sources: status.sources,
 		savedClientIds: status.savedClientIds
 	};

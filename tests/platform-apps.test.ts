@@ -131,6 +131,9 @@ describe('OAuth app credentials stored in the app', () => {
 		});
 		const status = await platformCredentialStatus(db, env);
 		expect(status.sources.x).toBe('env');
+		expect(status.envSecrets.X_CLIENT_ID).toBe(true);
+		expect(status.envSecrets.X_CLIENT_SECRET).toBe(true);
+		expect(status.envSecrets.THREADS_APP_ID).toBe(false);
 	});
 
 	it('requires every required value and ignores names the platform does not read', async () => {
@@ -350,5 +353,26 @@ describe('LinkedIn org-app credentials', () => {
 		expect(secrets.LINKEDIN_CLIENT_ID).toBe(true);
 		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
 		expect(secrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+	});
+
+	// The dialog's shadow warning reads envSecrets: a pair saved in the dialog
+	// while the same names sit in Worker secrets is stored but never resolved.
+	it('flags env-covered org names when a dialog-saved org pair is shadowed', async () => {
+		await savePlatformCredentials(db, TEST_ENV, 'linkedin', {
+			LINKEDIN_ORG_CLIENT_ID: 'dialog-org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'dialog-org-secret'
+		});
+		const env = {
+			...TEST_ENV,
+			LINKEDIN_ORG_CLIENT_ID: 'env-org-id',
+			LINKEDIN_ORG_CLIENT_SECRET: 'env-org-secret'
+		};
+		const { secrets, envSecrets } = await platformCredentialStatus(db, env);
+		expect(secrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
+		expect(envSecrets.LINKEDIN_ORG_CLIENT_ID).toBe(true);
+		expect(envSecrets.LINKEDIN_ORG_CLIENT_SECRET).toBe(true);
+		// The env pair is what resolves, so the stored one sits unused.
+		const resolved = await resolveOptionalSecretValues(db, env, 'linkedin', ORG_NAMES);
+		expect(resolved?.LINKEDIN_ORG_CLIENT_ID).toBe('env-org-id');
 	});
 });
