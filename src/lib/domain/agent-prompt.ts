@@ -20,14 +20,26 @@ import {
 export function buildAgentPrompt(
 	id: OAuthPlatformId,
 	appUrl: string,
-	instanceName: string
+	instanceName: string,
+	target: 'member' | 'organization' = 'member'
 ): string {
 	const setup = PLATFORM_SETUP[id];
 	const name = platformName(id);
 	const origin = appUrl.replace(/\/+$/, '');
-	const fields = platformSecretNames(id)
+	// The dialog's LinkedIn tab decides which app's pair the fields collect: the
+	// profile tab the member app, the Page tab the second app.
+	const fieldNames =
+		id === 'linkedin'
+			? target === 'organization'
+				? (setup.optionalSecrets ?? [])
+				: setup.secrets
+			: platformSecretNames(id);
+	const fields = fieldNames
 		.map((secret) => {
-			const optional = setup.optionalSecrets?.includes(secret) ? ' (optional)' : '';
+			// LinkedIn's fields sit under a tab that names the app, so they carry
+			// no marker; other platforms mark their optional ones.
+			const optional =
+				id !== 'linkedin' && setup.optionalSecrets?.includes(secret) ? ' (optional)' : '';
 			return `   - ${secretLabel(secret)}${optional}`;
 		})
 		.join('\n');
@@ -46,6 +58,12 @@ export function buildAgentPrompt(
 			`   ${origin}${cb.path}`
 		])
 	];
+	// The Page connect lives under the dialog's LinkedIn Page tab, so the org
+	// prompt sends the agent there rather than to the plain platform pick.
+	const actionLine =
+		id === 'linkedin' && target === 'organization'
+			? `pick ${name}, then open the "LinkedIn Page" tab`
+			: `pick ${name}`;
 	const lines = [
 		`Set up ${article} ${name} developer app for my self-hosted ${instanceName} instance, so it can post to my ${name} account.`,
 		'',
@@ -53,7 +71,7 @@ export function buildAgentPrompt(
 		`1. Open ${setup.consoleUrl} (${setup.consoleName}).`,
 		`2. ${setup.consoleRequirement}`,
 		...redirectLines,
-		`4. Open ${origin}/accounts in a new tab, choose "Connect account", pick ${name}, and type the app's credentials into these fields there:`,
+		`4. Open ${origin}/accounts in a new tab, choose "Connect account", ${actionLine}, and type the app's credentials into these fields there:`,
 		fields,
 		'   Then press "Save and connect", and stop there: approving the connection on the next page is mine to do.',
 		...(note ? [`   Note: ${note}`] : []),

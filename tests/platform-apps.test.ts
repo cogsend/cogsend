@@ -208,6 +208,9 @@ describe('OAuth app credentials stored in the app', () => {
 		expect(secretLabel('THREADS_APP_ID')).toBe('App ID');
 		expect(secretLabel('THREADS_APP_SECRET')).toBe('App secret');
 		expect(secretLabel('LINKEDIN_CLIENT_ID')).toBe('Client ID');
+		// The tabs carry the Page context, so the Page app's labels read plainly.
+		expect(secretLabel('LINKEDIN_ORG_CLIENT_ID')).toBe('Client ID');
+		expect(secretLabel('LINKEDIN_ORG_CLIENT_SECRET')).toBe('Client secret');
 	});
 });
 

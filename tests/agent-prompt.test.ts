@@ -31,17 +31,26 @@ describe('agent prompt', () => {
 		expect(prompt).not.toMatch(/[A-Z]+_(CLIENT|APP)_(ID|SECRET)/);
 	});
 
-	it('marks optional fields and carries the platform note', () => {
+	it('marks optional fields, follows the LinkedIn connect action, and carries the platform note', () => {
 		const prompt = buildAgentPrompt('x', 'https://a.example', 'CogSend');
 		expect(prompt).toContain('Client secret (optional)');
 		expect(prompt).toContain('pay-per-use API credits');
 		expect(prompt).toContain('Set up an X developer app');
-		// LinkedIn's org-app pair is optional beside the required member pair.
-		const linkedinPrompt = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
-		expect(linkedinPrompt).toContain('Org client ID (optional)');
-		expect(linkedinPrompt).toContain('Community Management API');
-		// The company-page app's own callback must be named too: registering only
-		// the member URI on it makes the org authorize hit a redirect mismatch.
-		expect(linkedinPrompt).toContain('https://a.example/api/connections/linkedin/org/callback');
+		// The LinkedIn dialog's tabs name the app, so its fields read plainly and
+		// the agent is sent to the matching tab: the profile tab collects the
+		// member pair, the Page tab the second app's pair.
+		const member = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
+		expect(member).toContain('- Client ID');
+		expect(member).toContain('Community Management API');
+		expect(member).not.toContain('"LinkedIn Page" tab');
+		const org = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend', 'organization');
+		expect(org).toContain('- Client ID');
+		expect(org).not.toContain('- Org client ID');
+		expect(org).toContain('open the "LinkedIn Page" tab');
+		// Both prompts name the second app's own callback: registering only the
+		// member URI on it makes the Page authorize hit a redirect mismatch.
+		const orgCallback = 'https://a.example/api/connections/linkedin/org/callback';
+		expect(member).toContain(orgCallback);
+		expect(org).toContain(orgCallback);
 	});
 });

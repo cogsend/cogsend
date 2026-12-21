@@ -172,10 +172,12 @@ export function platformSecretNames(id: OAuthPlatformId): readonly string[] {
 }
 
 /** What a form field for the secret is called, in the provider console's own
- *  words: `X_CLIENT_SECRET` is "Client secret", `THREADS_APP_ID` is "App ID". */
+ *  words: `X_CLIENT_SECRET` is "Client secret", `THREADS_APP_ID` is "App ID".
+ *  The LinkedIn tabs carry the profile/Page context, so the Page app's names
+ *  drop the "org" segment and read like every other platform's fields. */
 export function secretLabel(name: string): string {
 	const words = name.split('_').slice(1).join(' ').toLowerCase();
-	const label = words.replace(/\bid\b/, 'ID');
+	const label = words.replace(/^org /, '').replace(/\bid\b/, 'ID');
 	return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
