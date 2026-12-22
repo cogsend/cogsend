@@ -66,8 +66,11 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 			code,
 			appUrl: locals.env.APP_URL
 		});
-		const organizations = await linkedinOrganizations(token.accessToken);
+		// The code is spent, so the pending row has served its purpose. Delete
+		// it before the ACL listing, whose failure must not leave the row to
+		// linger until its TTL.
 		await locals.db.delete(oauthPending).where(eq(oauthPending.id, pending.id));
+		const organizations = await linkedinOrganizations(token.accessToken);
 
 		if (organizations.length === 0) {
 			redirect(
