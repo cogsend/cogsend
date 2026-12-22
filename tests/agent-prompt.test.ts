@@ -47,11 +47,16 @@ describe('agent prompt', () => {
 		expect(member).toContain(
 			'LinkedIn Page posting needs an app with only the Community Management API product.'
 		);
+		// The member prompt's fields are the member pair, so the note's second-app
+		// names keep their app context instead of reading like those fields.
+		expect(member).toContain("Page app's Client ID and Page app's Client secret come from");
 		expect(member).toContain('open "Enter the app\'s credentials"');
 		expect(member).not.toContain('"LinkedIn Page" tab');
 		const org = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend', 'organization');
 		expect(org).toContain('- Client ID');
 		expect(org).not.toContain('- Org client ID');
+		// The Page prompt collects the page pair, so its note names read plainly.
+		expect(org).toContain('Client ID and Client secret come from an app');
 		expect(org).toContain('open "Enter the app\'s credentials"');
 		expect(org).toContain('switch to the "LinkedIn Page" tab');
 		// Both prompts name the second app's own callback: registering only the

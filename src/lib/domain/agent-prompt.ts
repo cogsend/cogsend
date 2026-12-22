@@ -45,8 +45,16 @@ export function buildAgentPrompt(
 		.join('\n');
 	// "an X app", "a LinkedIn app": X is read as "ex".
 	const article = /^(?:[aeiou]|x$)/i.test(name) ? 'an' : 'a';
-	// The note is written for whoever sets Worker secrets; the agent fills a form.
-	const note = setup.note?.replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, (secret) => secretLabel(secret));
+	// The note can name the other app's pair. Relabelled plainly, those names
+	// would read exactly like this tab's fields and the note would name no
+	// one, so a name this prompt does not collect keeps its app context:
+	// "Page app's Client ID", not "Client ID".
+	const note = setup.note?.replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, (secret) => {
+		const label = secretLabel(secret);
+		if (fieldNames.includes(secret)) return label;
+		const context = secret.split('_')[1]?.toLowerCase();
+		return context ? `${context.charAt(0).toUpperCase()}${context.slice(1)} app's ${label}` : label;
+	});
 	// A platform whose second flow lives on its own app (LinkedIn's company
 	// pages) needs that app's redirect URI named too, or the agent registers
 	// only the member one and the org authorize hits a redirect mismatch.
