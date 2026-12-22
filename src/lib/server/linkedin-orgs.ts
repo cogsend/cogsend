@@ -77,9 +77,20 @@ export async function upsertLinkedinOrgConnection(input: {
 		'organizationId'
 	);
 	if (existing) {
+		// A soft-failed profile fetch carries only the placeholder name: keep
+		// the stored name and handle rather than overwrite them with it, the
+		// same way the absence of a logo must not erase the stored URN.
+		const keepStored = input.organization.nameFetched === false;
+		const update = keepStored
+			? {
+					...data,
+					displayName: existing.displayName ?? data.displayName,
+					handle: existing.handle ?? data.handle
+				}
+			: data;
 		await input.db
 			.update(connections)
-			.set(avatarUrl ? { ...data, avatarUrl } : data)
+			.set(avatarUrl ? { ...update, avatarUrl } : update)
 			.where(eq(connections.id, existing.id));
 	} else {
 		await input.db.insert(connections).values({

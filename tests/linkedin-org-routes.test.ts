@@ -14,8 +14,8 @@ import {
 	POST as organizationsPOST
 } from '../src/routes/api/connections/linkedin/organizations/+server';
 
-const ORG_A = { id: '111', name: 'Mailrith', authorUrn: 'urn:li:organization:111' };
-const ORG_B = { id: '222', name: 'Formasty', authorUrn: 'urn:li:organization:222' };
+const ORG_A = { id: '111', name: 'Page One', authorUrn: 'urn:li:organization:111' };
+const ORG_B = { id: '222', name: 'Page Two', authorUrn: 'urn:li:organization:222' };
 
 function pickBlob(overrides: Partial<LinkedinOrgPickBlob> = {}): LinkedinOrgPickBlob {
 	return {
@@ -174,7 +174,7 @@ describe('linkedin company-page connect routes', () => {
 		const rows = await db.select().from(connections).where(eq(connections.userId, userId));
 		expect(rows).toHaveLength(1);
 		expect(rows[0].platform).toBe('linkedin');
-		expect(rows[0].displayName).toBe('Mailrith');
+		expect(rows[0].displayName).toBe('Page One');
 		const meta = JSON.parse(rows[0].metaJson ?? '{}') as { organizationUrn?: string };
 		expect(meta.organizationUrn).toBe('urn:li:organization:111');
 		const creds = await decryptJson<{ clientId?: string; clientSecret?: string }>(
@@ -187,6 +187,60 @@ describe('linkedin company-page connect routes', () => {
 		expect(leftover).toHaveLength(0);
 	});
 
+	// A reconnect whose profile lookup soft-failed carries only the placeholder
+	// name and no logo: the update keeps the stored name, handle and avatar URN
+	// rather than overwriting them with the absence.
+	it('keeps the stored name, handle and logo when the profile fetch soft-fails on reconnect', async () => {
+		const connect = (pendingId: string) =>
+			organizationsPOST({
+				request: new Request('http://localhost/api/connections/linkedin/organizations', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ pendingId, organizationIds: ['111'] })
+				}),
+				locals: locals()
+			} as never);
+		const firstPick = await seedPickPending(
+			pickBlob({
+				organizations: [
+					{
+						id: '111',
+						name: 'Page One',
+						nameFetched: true,
+						vanityName: 'page-one',
+						authorUrn: 'urn:li:organization:111',
+						avatarUrn: 'urn:li:digitalmediaAsset:abc123'
+					}
+				]
+			})
+		);
+		expect(((await connect(firstPick)) as Response).status).toBe(200);
+		let rows = await db.select().from(connections).where(eq(connections.userId, userId));
+		expect(rows).toHaveLength(1);
+		expect(rows[0].displayName).toBe('Page One');
+		expect(rows[0].handle).toBe('page-one');
+		expect(rows[0].avatarUrl).toBe('urn:li:digitalmediaAsset:abc123');
+
+		const secondPick = await seedPickPending(
+			pickBlob({
+				organizations: [
+					{
+						id: '111',
+						name: 'LinkedIn organization',
+						nameFetched: false,
+						authorUrn: 'urn:li:organization:111'
+					}
+				]
+			})
+		);
+		expect(((await connect(secondPick)) as Response).status).toBe(200);
+		rows = await db.select().from(connections).where(eq(connections.userId, userId));
+		expect(rows).toHaveLength(1);
+		expect(rows[0].displayName).toBe('Page One');
+		expect(rows[0].handle).toBe('page-one');
+		expect(rows[0].avatarUrl).toBe('urn:li:digitalmediaAsset:abc123');
+	});
+
 	// A member connection is a different account on the same platform, so the
 	// org upsert must not match it — even when the handles collide, which is
 	// exactly when an unguarded match would take the member row over.
@@ -197,7 +251,7 @@ describe('linkedin company-page connect routes', () => {
 			userId,
 			platform: 'linkedin',
 			displayName: 'Li User',
-			handle: 'Mailrith',
+			handle: 'Page One',
 			avatarUrl: null,
 			instanceUrl: null,
 			credentialsEncrypted: await encryptSecret('member-creds', TEST_ENV.APP_ENCRYPTION_KEY),
@@ -255,11 +309,11 @@ describe('linkedin company-page connect routes', () => {
 		expect(listed.organizations).toEqual([
 			{
 				id: '111',
-				name: 'Mailrith',
+				name: 'Page One',
 				vanityName: null,
 				avatarUrl: 'https://media.licdn.com/dms/image/logo'
 			},
-			{ id: '222', name: 'Formasty', vanityName: null, avatarUrl: null }
+			{ id: '222', name: 'Page Two', vanityName: null, avatarUrl: null }
 		]);
 		// The batch query must carry re-typed image URNs, never the raw
 		// digitalmediaAsset keys the API rejects.

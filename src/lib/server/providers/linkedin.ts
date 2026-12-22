@@ -870,6 +870,11 @@ export interface LinkedinOrganizationOption {
 	/** The logoV2 digitalmediaAsset URN. Stable, unlike the Images API's
 	 *  expiring downloadUrl; resolve it at render with linkedinResolveLogoUrls. */
 	avatarUrn?: string;
+	/** False when the profile lookup failed or carried no name, so `name` is
+	 *  the placeholder. A reconnect must not overwrite a stored name and
+	 *  handle with it, the same way an absent logo must not erase a stored
+	 *  URN. Absent means "not recorded", which the upsert reads as fetched. */
+	nameFetched?: boolean;
 }
 
 /**
@@ -981,6 +986,7 @@ export async function linkedinOrganizations(
 	return Promise.all(
 		entries.map(async ({ id, urn }): Promise<LinkedinOrganizationOption> => {
 			let name = 'LinkedIn organization';
+			let nameFetched = false;
 			let vanityName: string | undefined;
 			let avatarUrn: string | undefined;
 			try {
@@ -996,7 +1002,10 @@ export async function linkedinOrganizations(
 						vanityName?: string;
 						logoV2?: { cropped?: string; original?: string };
 					};
-					if (org.localizedName) name = org.localizedName;
+					if (org.localizedName) {
+						name = org.localizedName;
+						nameFetched = true;
+					}
 					if (org.vanityName) vanityName = org.vanityName;
 					const logo = org.logoV2?.cropped || org.logoV2?.original;
 					if (typeof logo === 'string' && logo.startsWith('urn:li:')) avatarUrn = logo;
@@ -1007,6 +1016,7 @@ export async function linkedinOrganizations(
 			return {
 				id,
 				name,
+				nameFetched,
 				...(vanityName ? { vanityName } : {}),
 				authorUrn: urn,
 				...(avatarUrn ? { avatarUrn } : {})

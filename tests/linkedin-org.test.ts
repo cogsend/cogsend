@@ -164,18 +164,20 @@ describe('linkedinOrganizations', () => {
 					]
 				}),
 			'/rest/organizations/111': () =>
-				Response.json({ localizedName: 'Mailrith', vanityName: 'mailrith' }),
+				Response.json({ localizedName: 'Page One', vanityName: 'page-one' }),
 			'/rest/organizations/222': () => new Response('', { status: 404 })
 		});
 		const orgs = await linkedinOrganizations('tok', fetchImpl);
 		expect(orgs).toHaveLength(2);
 		expect(orgs[0]).toEqual({
 			id: '111',
-			name: 'Mailrith',
-			vanityName: 'mailrith',
+			name: 'Page One',
+			nameFetched: true,
+			vanityName: 'page-one',
 			authorUrn: 'urn:li:organization:111'
 		});
 		expect(orgs[1].name).toBe('LinkedIn organization');
+		expect(orgs[1].nameFetched).toBe(false);
 		expect(orgs[1].vanityName).toBeUndefined();
 		expect(orgs[1].authorUrn).toBe('urn:li:organization:222');
 	});
@@ -259,8 +261,8 @@ describe('linkedin organization logo', () => {
 				Response.json({ elements: [{ organization: 'urn:li:organization:111' }] }),
 			'/rest/organizations/111': () =>
 				Response.json({
-					localizedName: 'Mailrith',
-					vanityName: 'mailrith',
+					localizedName: 'Page One',
+					vanityName: 'page-one',
 					logoV2: {
 						cropped: 'urn:li:digitalmediaAsset:D560Bcropped',
 						original: 'urn:li:digitalmediaAsset:D560Boriginal'
@@ -277,7 +279,7 @@ describe('linkedin organization logo', () => {
 				Response.json({ elements: [{ organization: 'urn:li:organization:111' }] }),
 			'/rest/organizations/111': () =>
 				Response.json({
-					localizedName: 'Mailrith',
+					localizedName: 'Page One',
 					logoV2: { cropped: 'https://cdn.example.com/logo.png' }
 				})
 		});
@@ -290,20 +292,20 @@ describe('linkedin organization logo', () => {
 		const fetchImpl = mockFetch({
 			'/rest/organizations/111': () =>
 				Response.json({
-					localizedName: 'Mailrith',
+					localizedName: 'Page One',
 					logoV2: { cropped: 'urn:li:digitalmediaAsset:D560Bcropped' }
 				})
 		});
 		const info = await linkedinVerifyOrganization('tok', '111', fetchImpl);
-		expect(info).toEqual({ name: 'Mailrith', avatarUrn: 'urn:li:digitalmediaAsset:D560Bcropped' });
+		expect(info).toEqual({ name: 'Page One', avatarUrn: 'urn:li:digitalmediaAsset:D560Bcropped' });
 	});
 
 	it('verify omits avatarUrn when the page has no logo', async () => {
 		const fetchImpl = mockFetch({
-			'/rest/organizations/111': () => Response.json({ localizedName: 'Mailrith' })
+			'/rest/organizations/111': () => Response.json({ localizedName: 'Page One' })
 		});
 		const info = await linkedinVerifyOrganization('tok', '111', fetchImpl);
-		expect(info).toEqual({ name: 'Mailrith' });
+		expect(info).toEqual({ name: 'Page One' });
 	});
 });
 
