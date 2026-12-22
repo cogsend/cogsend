@@ -246,11 +246,14 @@ export async function savePlatformCredentials(
 		Boolean(inputValues.LINKEDIN_PAGE_CLIENT_ID) &&
 		Boolean(inputValues.LINKEDIN_PAGE_CLIENT_SECRET);
 	if (missing.length && !orgPairComplete) throw new Error(`Missing ${missing.join(', ')}`);
-	// The member and org pairs are independent apps kept in one blob, so a save
-	// that carries one pair must not wipe the other: layer the input over what is
-	// already stored. The check above ran against the input alone, so a required
+	// Only LinkedIn keeps two independent app pairs in one blob, so only its
+	// saves layer the input over what is stored, keeping the other pair. Every
+	// other platform replaces the blob: merging there let an old optional value
+	// (a Facebook config id, an X secret) survive the replacement app that does
+	// not use it. The check above ran against the input alone, so a required
 	// field left empty still fails here rather than being silently kept.
-	const values = { ...(await storedValues(db, env, id)), ...inputValues };
+	const values =
+		id === 'linkedin' ? { ...(await storedValues(db, env, id)), ...inputValues } : inputValues;
 	const value = await encryptJson(values, env.APP_ENCRYPTION_KEY);
 	const now = new Date();
 	await db

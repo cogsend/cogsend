@@ -201,6 +201,38 @@ describe('OAuth app credentials stored in the app', () => {
 		});
 	});
 
+	// Only LinkedIn's two app pairs share one blob, so only its saves merge.
+	// Elsewhere a save replaces the blob: an old optional value must not survive
+	// the replacement app that does not use it.
+	it('replaces a Facebook app without keeping the old config id', async () => {
+		await call(appPUT, {
+			platform: 'facebook',
+			body: {
+				FACEBOOK_APP_ID: 'old-id',
+				FACEBOOK_APP_SECRET: 'old-secret',
+				FACEBOOK_LOGIN_CONFIG_ID: 'old-config'
+			}
+		});
+		const replaced = await call(appPUT, {
+			platform: 'facebook',
+			body: { FACEBOOK_APP_ID: 'new-id', FACEBOOK_APP_SECRET: 'new-secret' }
+		});
+		expect(replaced.status).toBe(200);
+		expect((await resolvePlatformCredentials(db, TEST_ENV, 'facebook'))?.values).toEqual({
+			FACEBOOK_APP_ID: 'new-id',
+			FACEBOOK_APP_SECRET: 'new-secret'
+		});
+	});
+
+	it('replaces an X app without keeping the old secret', async () => {
+		await call(appPUT, { body: { X_CLIENT_ID: 'old-id', X_CLIENT_SECRET: 'old-secret' } });
+		const replaced = await call(appPUT, { body: { X_CLIENT_ID: 'new-id' } });
+		expect(replaced.status).toBe(200);
+		expect((await resolvePlatformCredentials(db, TEST_ENV, 'x'))?.values).toEqual({
+			X_CLIENT_ID: 'new-id'
+		});
+	});
+
 	it('removes them', async () => {
 		await call(appPUT, { body: X_APP });
 		const res = await call(appDELETE, { method: 'DELETE' });
