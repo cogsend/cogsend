@@ -12,7 +12,7 @@ import { platformName } from '#lib/domain/platforms.js';
 import { parseTimeZone } from '#lib/domain/time-zone.js';
 import { batchQueries, type AppDb } from './db/client';
 import type { AppEnv } from './env';
-import { resolveConnectionAvatars } from './connection-list';
+import { resolveConnectionAvatars, type BackgroundTask } from './connection-list';
 import { connections, drafts, publishTargets } from './db/schema';
 
 function num(value: unknown): number {
@@ -70,7 +70,8 @@ export async function loadInsights(
 	env: AppEnv,
 	userId: string,
 	daysRaw: string | null,
-	timeZone: string | null | undefined
+	timeZone: string | null | undefined,
+	opts: { schedule?: BackgroundTask } = {}
 ) {
 	const days = parseInsightRange(daysRaw);
 	const span = rangeSpanDays(days);
@@ -178,7 +179,7 @@ export async function loadInsights(
 		];
 
 	// Resolve any stored LinkedIn logo URNs before the rows reach the client.
-	const connRows = await resolveConnectionAvatars(db, env, rawConnRows);
+	const connRows = await resolveConnectionAvatars(db, env, rawConnRows, opts);
 
 	const platformByConnection = new Map(connRows.map((c) => [c.id, c.platform]));
 	const statsByConnection = new Map(accountRows.map((row) => [row.connectionId, row]));

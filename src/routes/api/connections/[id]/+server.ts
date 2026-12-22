@@ -154,9 +154,12 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		}
 		const metaJson = JSON.stringify(meta);
 		await locals.db.update(connections).set({ metaJson, updatedAt: new Date() }).where(owned);
-		const [display] = await resolveConnectionAvatars(locals.db, locals.env, [
-			{ ...conn, metaJson }
-		]);
+		const [display] = await resolveConnectionAvatars(
+			locals.db,
+			locals.env,
+			[{ ...conn, metaJson }],
+			{ schedule: locals.waitUntil }
+		);
 		return ok({ connection: serializeConnection(display) });
 	} catch (err) {
 		return handleError(err);

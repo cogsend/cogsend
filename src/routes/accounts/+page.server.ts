@@ -10,7 +10,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const install = locals.bindings?.COGSEND_INSTALL === 'button' ? 'button' : 'other';
 	try {
 		return {
-			...(await listConnections(locals.db, locals.env, user.id)),
+			...(await listConnections(locals.db, locals.env, user.id, {
+				schedule: locals.waitUntil
+			})),
 			install,
 			connectError,
 			loadFailed: false

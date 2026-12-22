@@ -67,9 +67,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	]);
 	const [rows, userRows] = listed;
 	return {
-		connections: (await resolveConnectionAvatars(locals.db, locals.env, rows)).map(
-			serializeConnection
-		),
+		connections: (
+			await resolveConnectionAvatars(locals.db, locals.env, rows, {
+				schedule: locals.waitUntil
+			})
+		).map(serializeConnection),
 		settings: parseProfileSettings(userRows[0]?.settingsJson ?? null),
 		displayName: userRows[0]?.displayName ?? user.displayName ?? null,
 		draft,

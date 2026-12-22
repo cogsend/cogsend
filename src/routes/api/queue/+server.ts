@@ -22,7 +22,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		return ok(
 			await loadQueueList(locals.db, locals.env, user.id, limit, {
 				before: parseQueueCursor(url?.searchParams.get('before')),
-				q: parseListSearch(url?.searchParams.get('q'))
+				q: parseListSearch(url?.searchParams.get('q')),
+				schedule: locals.waitUntil
 			})
 		);
 	} catch (err) {

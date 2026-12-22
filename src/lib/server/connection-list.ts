@@ -7,24 +7,67 @@ import { linkedinResolveLogoUrls } from './providers/linkedin';
 import type { ConnectionCredentials } from './providers/types';
 import { decryptJson } from './crypto';
 import { serializeConnection } from './serialize';
+import {
+	cachedLinkedinLogoUrl,
+	linkedinLogoBackingOff,
+	readLinkedinLogoCache,
+	rememberLinkedinLogoOutcomes
+} from './linkedin-logo-cache';
+
+/** Schedules work to run on after the response; the task handed over never
+ *  rejects. Callers pass `locals.waitUntil` (or the MCP context's) so the
+ *  resolution outlives the request that scheduled it. */
+export type BackgroundTask = (task: Promise<unknown>) => void;
 
 /**
  * LinkedIn Page rows store the logo's asset URN in avatarUrl, because the
  * Images API's downloadUrl expires and the URN does not. Every surface that
  * ships connection rows to the client must pass them through here first: a
- * URN leaves as a resolved display URL, or as null when it cannot resolve —
- * never as the raw identifier. Fail soft per row: a dead token or a bad
- * batch response degrades that one avatar to the UI's initials fallback.
+ * URN leaves as a resolved display URL from the cache, or as null when it has
+ * none yet — never as the raw identifier. Resolution never blocks the list:
+ * a cache miss is resolved in the background when the caller supplies a
+ * scheduler, and the row ships with the UI's initials fallback until the
+ * cache holds a URL. A resolution that failed recently is left alone (the
+ * backoff in linkedin-logo-cache.ts) instead of being retried per load.
  */
 export async function resolveConnectionAvatars<
 	T extends { id: string; platform: string; avatarUrl: string | null }
->(db: AppDb, env: AppEnv, rows: readonly T[]): Promise<T[]> {
+>(
+	db: AppDb,
+	env: AppEnv,
+	rows: readonly T[],
+	opts: { schedule?: BackgroundTask } = {}
+): Promise<T[]> {
 	const isLogoRow = (row: { platform: string; avatarUrl: string | null }): boolean =>
 		row.platform === 'linkedin' &&
 		typeof row.avatarUrl === 'string' &&
 		row.avatarUrl.startsWith('urn:');
 	const logoRows = rows.filter((row): row is T & { avatarUrl: string } => isLogoRow(row));
 	if (!logoRows.length) return [...rows];
+	const cache = await readLinkedinLogoCache(db);
+	const now = Date.now();
+	const logoUrls = new Map<string, string>();
+	const pending: (T & { avatarUrl: string })[] = [];
+	for (const row of logoRows) {
+		const cached = cachedLinkedinLogoUrl(cache, row.avatarUrl, now);
+		if (cached) logoUrls.set(row.id, cached);
+		else if (!linkedinLogoBackingOff(cache, row.avatarUrl, now)) pending.push(row);
+	}
+	if (pending.length && opts.schedule) {
+		opts.schedule(resolvePendingLogoUrns(db, env, pending).catch(() => undefined));
+	}
+	return rows.map((row) =>
+		isLogoRow(row) ? { ...row, avatarUrl: logoUrls.get(row.id) ?? null } : row
+	);
+}
+
+/** Resolves the missed URNs behind one list, then records the outcomes so
+ *  later loads read them from the cache instead of calling LinkedIn again. */
+async function resolvePendingLogoUrns(
+	db: AppDb,
+	env: AppEnv,
+	logoRows: readonly { id: string; avatarUrl: string }[]
+): Promise<void> {
 	const stored = await db
 		.select({ id: connections.id, credentialsEncrypted: connections.credentialsEncrypted })
 		.from(connections)
@@ -37,7 +80,7 @@ export async function resolveConnectionAvatars<
 	// One batched Images call per distinct token: pages connected from the same
 	// picker submission share a token, so they resolve together, and a doomed
 	// token is spent once instead of once per row.
-	const byToken = new Map<string, (typeof logoRows)[number][]>();
+	const byToken = new Map<string, string[]>();
 	for (const row of logoRows) {
 		const cred = stored.find((c) => c.id === row.id);
 		if (!cred) continue;
@@ -48,32 +91,34 @@ export async function resolveConnectionAvatars<
 			);
 			if (!creds.accessToken) continue;
 			const list = byToken.get(creds.accessToken) ?? [];
-			list.push(row);
+			list.push(row.avatarUrl);
 			byToken.set(creds.accessToken, list);
 		} catch {
-			/* undecryptable blob: this row keeps the null avatar */
+			/* undecryptable blob: this row's URN stays unresolved */
 		}
 	}
-	const logoUrls = new Map<string, string>();
+	const resolved = new Map<string, string>();
+	const failed: string[] = [];
 	await Promise.all(
-		[...byToken].map(async ([token, list]) => {
-			const resolved = await linkedinResolveLogoUrls(
-				list.map((row) => row.avatarUrl),
-				token
-			);
-			for (const row of list) {
-				const url = resolved.get(row.avatarUrl);
-				if (url) logoUrls.set(row.id, url);
+		[...byToken].map(async ([token, urns]) => {
+			const urls = await linkedinResolveLogoUrls(urns, token);
+			for (const urn of urns) {
+				const url = urls.get(urn);
+				if (url) resolved.set(urn, url);
+				else failed.push(urn);
 			}
 		})
 	);
-	return rows.map((row) =>
-		isLogoRow(row) ? { ...row, avatarUrl: logoUrls.get(row.id) ?? null } : row
-	);
+	await rememberLinkedinLogoOutcomes(db, resolved, failed);
 }
 
 /** Accounts the UI and `GET /api/connections` both show. Same payload either way. */
-export async function listConnections(db: AppDb, env: AppEnv, userId: string) {
+export async function listConnections(
+	db: AppDb,
+	env: AppEnv,
+	userId: string,
+	opts: { schedule?: BackgroundTask } = {}
+) {
 	const rows = await db
 		.select({
 			id: connections.id,
@@ -91,7 +136,7 @@ export async function listConnections(db: AppDb, env: AppEnv, userId: string) {
 		.orderBy(desc(connections.createdAt));
 	const { configured, secrets, envSecrets, sources, storedPairs, savedClientIds } =
 		await platformCredentialStatus(db, env);
-	const displayRows = await resolveConnectionAvatars(db, env, rows);
+	const displayRows = await resolveConnectionAvatars(db, env, rows, opts);
 	return {
 		connections: displayRows.map(serializeConnection),
 		configured,

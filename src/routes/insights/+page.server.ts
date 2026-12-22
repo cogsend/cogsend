@@ -11,7 +11,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				locals.env,
 				user.id,
 				url.searchParams.get('days'),
-				user.timezone
+				user.timezone,
+				{ schedule: locals.waitUntil }
 			)
 		};
 	} catch (err) {
