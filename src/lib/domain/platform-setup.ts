@@ -40,6 +40,11 @@ export type PlatformSetup = {
 	 *  carried into the agent prompt. LinkedIn uses it for the rule that the
 	 *  Community Management API must be alone on its app. */
 	extraRequirement?: string;
+	/** Step 2's requirement for the target='organization' agent prompt, when
+	 *  the second app's product set differs: LinkedIn's Page app carries only
+	 *  the Community Management API, so its prompt must not name the member
+	 *  products the profile app adds. */
+	orgConsoleRequirement?: string;
 	/** The console field that takes the redirect URI, named the way the page
 	 * names it — providers word this differently and the URI is compared
 	 * character by character. */
@@ -80,6 +85,8 @@ export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows.',
 		extraRequirement:
 			'LinkedIn Page posting needs an app with only the Community Management API product. LinkedIn requires that product to be alone in its own app.',
+		orgConsoleRequirement:
+			'Create the app, then add only the Community Management API product: LinkedIn requires that product to be alone in its own app, so it cannot share one with the profile app.',
 		redirectField: 'the Auth tab → Authorized redirect URLs for your app',
 		docsAnchor: 'linkedin',
 		note: 'LinkedIn Page posting runs on the second app: LINKEDIN_PAGE_CLIENT_ID and LINKEDIN_PAGE_CLIENT_SECRET come from an app whose only product is the Community Management API.'

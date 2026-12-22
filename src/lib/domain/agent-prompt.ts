@@ -75,13 +75,19 @@ export function buildAgentPrompt(
 					target === 'organization' ? ' and switch to the "LinkedIn Page" tab' : ''
 				}`
 			: `pick ${name}`;
+	// The Page app takes a different product set than the profile app, so the
+	// org prompt's step 2 names the Page app's own requirement: the member
+	// products it replaces would send the agent to add them to an app that
+	// must stay alone with the Community Management API. The extra paragraph
+	// then says nothing the step does not, so it drops out.
+	const orgConsole = target === 'organization' ? setup.orgConsoleRequirement : undefined;
 	const lines = [
 		`Set up ${article} ${name} developer app for my self-hosted ${instanceName} instance, so it can post to my ${name} account.`,
 		'',
 		'Steps:',
 		`1. Open ${setup.consoleUrl} (${setup.consoleName}).`,
-		`2. ${setup.consoleRequirement}`,
-		...(setup.extraRequirement ? [`   ${setup.extraRequirement}`] : []),
+		`2. ${orgConsole ?? setup.consoleRequirement}`,
+		...(setup.extraRequirement && !orgConsole ? [`   ${setup.extraRequirement}`] : []),
 		...redirectLines,
 		`4. Open ${origin}/accounts in a new tab, choose "Connect account", ${actionLine}, and type the app's credentials into these fields there:`,
 		fields,

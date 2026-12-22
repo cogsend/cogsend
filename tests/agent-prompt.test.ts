@@ -65,4 +65,23 @@ describe('agent prompt', () => {
 		expect(member).toContain(orgCallback);
 		expect(org).toContain(orgCallback);
 	});
+
+	it("names only the Page app's product in the org prompt", () => {
+		// The Page app carries the Community Management API alone: the member
+		// products in step 2 would send the agent to add them to an app that
+		// must not carry anything else.
+		const org = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend', 'organization');
+		expect(org).not.toContain('Share on LinkedIn');
+		expect(org).not.toContain('Sign In with LinkedIn using OpenID Connect');
+		expect(org).toContain(PLATFORM_SETUP.linkedin.orgConsoleRequirement);
+		expect(org).toContain('add only the Community Management API product');
+		// The member prompt keeps its products and the second-app rule beside
+		// the member redirect URI.
+		const member = buildAgentPrompt('linkedin', 'https://a.example', 'CogSend');
+		expect(member).toContain('Share on LinkedIn');
+		expect(member).toContain('Sign In with LinkedIn using OpenID Connect');
+		expect(member).toContain(
+			'LinkedIn Page posting needs an app with only the Community Management API product.'
+		);
+	});
 });
