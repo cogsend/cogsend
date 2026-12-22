@@ -46,6 +46,7 @@
 			xSubscription?: string;
 			longPosts?: boolean;
 			compactLinks?: boolean;
+			organizationUrn?: string;
 		} | null;
 	};
 	type ZernioAccount = {
@@ -783,6 +784,20 @@
 			void connectOAuth('mastodon', { instanceUrl: account.instanceUrl });
 			return;
 		}
+		if (account.platform === 'linkedin') {
+			// A Page row reconnects through the org flow, which needs the Page
+			// app's pair — the member pair can be absent or expired while the
+			// Page one is set, and posting to the page must not start the
+			// member flow or check the member pair.
+			if (account.metaJson?.organizationUrn) {
+				if (!linkedinTabConfigured('page', secretPresence)) {
+					showSetupPanel('linkedin', 'page');
+					return;
+				}
+				void connectOAuth('linkedin', { target: 'organization' });
+				return;
+			}
+		}
 		if (
 			account.platform === 'linkedin' ||
 			account.platform === 'threads' ||
@@ -1136,6 +1151,7 @@
 					accountLabel(account.displayName, account.handle, account.instanceUrl) ||
 					platformName(account.platform)}
 				<div
+					data-testid={`account-${account.id}`}
 					class="flex items-start gap-4 p-4 transition-colors hover:bg-stone-50/50 sm:px-6 {index !==
 					connections.length - 1
 						? 'border-b border-stone-100'
