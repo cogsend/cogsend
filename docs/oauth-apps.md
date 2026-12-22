@@ -66,8 +66,8 @@ The dialog's first step has **Copy the agent prompt**: instructions for a browse
 
    CogSend then lists the pages where you hold the ADMINISTRATOR role and posts
    as the organization. Development Tier is enough for pages you administer.
-   Development-tier apps run under LinkedIn's lower limits: 100 API calls per
-   member per day, and no batch endpoints such as `BATCH_GET`. CogSend stays
+   Development-tier apps run under LinkedIn's lower limits: 500 API calls per
+   app per day, 100 per member per day, and no batch endpoints such as `BATCH_GET`. CogSend stays
    inside that budget for Page logos: each resolved URL is cached for a day, a
    failed lookup backs off for six hours, and the accounts list never waits on
    the call, so browsing your accounts does not spend the publishing quota.
