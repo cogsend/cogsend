@@ -1010,10 +1010,7 @@
 	// stays reachable while the member pair is missing, because the server
 	// resolves the two pairs independently.
 	function orgPairReady() {
-		return (
-			Boolean(secretPresence.LINKEDIN_PAGE_CLIENT_ID) &&
-			Boolean(secretPresence.LINKEDIN_PAGE_CLIENT_SECRET)
-		);
+		return linkedinTabConfigured('page', secretPresence);
 	}
 
 	onMount(() => {
@@ -1617,12 +1614,13 @@
 											<button
 												type="button"
 												data-testid="setup-connect"
+												disabled={loading || appFormBusy}
 												onclick={() =>
 													void connectOAuth(
 														panel,
 														setupTab === 'page' ? { target: 'organization' } : {}
 													)}
-												class="rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800"
+												class="rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800 disabled:opacity-50"
 												>Connect</button
 											>
 										{/if}
