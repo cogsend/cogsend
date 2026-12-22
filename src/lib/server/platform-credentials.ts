@@ -259,6 +259,47 @@ export async function savePlatformCredentials(
 		.onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
 }
 
-export async function deletePlatformCredentials(db: AppDb, id: OAuthPlatformId): Promise<void> {
-	await db.delete(appSettings).where(eq(appSettings.key, platformAppSettingKey(id)));
+/** Whether the input carries any of the platform's required secret names. */
+export function writesRequired(id: OAuthPlatformId, input: Record<string, unknown>): boolean {
+	const values = pickSecrets(id, input);
+	return PLATFORM_SETUP[id].secrets.some((name) => Boolean(values[name]));
+}
+
+/**
+ * Remove stored credentials. Without names the whole row goes, as it always
+ * has. With names, only those names leave the stored blob: the LinkedIn app
+ * pairs share one blob, and removing one tab's pair must not take the other's
+ * with it. Env credentials are never touched by any path.
+ */
+export async function deletePlatformCredentials(
+	db: AppDb,
+	env: AppEnv,
+	id: OAuthPlatformId,
+	names?: readonly string[]
+): Promise<void> {
+	if (!names?.length) {
+		await db.delete(appSettings).where(eq(appSettings.key, platformAppSettingKey(id)));
+		return;
+	}
+	const known = platformSecretNames(id);
+	const remove = names.filter((name) => known.includes(name));
+	if (!remove.length) return;
+	const fromApp = await storedValues(db, env, id);
+	const rest: Record<string, string> = {};
+	let removed = false;
+	for (const [name, value] of Object.entries(fromApp)) {
+		if (remove.includes(name)) removed = true;
+		else rest[name] = value;
+	}
+	if (!removed) return;
+	if (!Object.keys(rest).length) {
+		await db.delete(appSettings).where(eq(appSettings.key, platformAppSettingKey(id)));
+		return;
+	}
+	const value = await encryptJson(rest, env.APP_ENCRYPTION_KEY);
+	const now = new Date();
+	await db
+		.insert(appSettings)
+		.values({ key: platformAppSettingKey(id), value, updatedAt: now })
+		.onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
 }

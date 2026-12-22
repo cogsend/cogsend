@@ -211,6 +211,94 @@ describe('OAuth app credentials stored in the app', () => {
 		expect(connect.status).toBe(409);
 	});
 
+	it('lets the LinkedIn Page pair save while the member pair sits in Worker secrets', async () => {
+		// The member pair in env must not dead-end a save that carries only the
+		// Page pair: the two resolve independently, so only the names the request
+		// writes can be shadowed by env.
+		const env = {
+			...TEST_ENV,
+			LINKEDIN_CLIENT_ID: 'env-member-id',
+			LINKEDIN_CLIENT_SECRET: 'env-member-secret'
+		};
+		const pageSave = await call(appPUT, {
+			platform: 'linkedin',
+			body: {
+				LINKEDIN_PAGE_CLIENT_ID: 'page-id',
+				LINKEDIN_PAGE_CLIENT_SECRET: 'page-secret'
+			},
+			locals: session(env)
+		});
+		expect(pageSave.status).toBe(200);
+		expect(
+			await resolveOptionalSecretValues(db, env, 'linkedin', [
+				'LINKEDIN_PAGE_CLIENT_ID',
+				'LINKEDIN_PAGE_CLIENT_SECRET'
+			])
+		).toEqual({
+			LINKEDIN_PAGE_CLIENT_ID: 'page-id',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'page-secret'
+		});
+
+		// The member pair itself is still refused while env holds it.
+		const memberSave = await call(appPUT, {
+			platform: 'linkedin',
+			body: { LINKEDIN_CLIENT_ID: 'mem-id', LINKEDIN_CLIENT_SECRET: 'mem-secret' },
+			locals: session(env)
+		});
+		expect(memberSave.status).toBe(409);
+	});
+
+	it('removes one LinkedIn pair and keeps the other', async () => {
+		await call(appPUT, {
+			platform: 'linkedin',
+			body: {
+				LINKEDIN_CLIENT_ID: 'member-id',
+				LINKEDIN_CLIENT_SECRET: 'member-secret',
+				LINKEDIN_PAGE_CLIENT_ID: 'page-id',
+				LINKEDIN_PAGE_CLIENT_SECRET: 'page-secret'
+			}
+		});
+		// Both pairs share one stored blob: removing the Page tab's pair must
+		// leave the member pair stored.
+		const removed = await call(appDELETE, {
+			platform: 'linkedin',
+			method: 'DELETE',
+			body: { names: ['LINKEDIN_PAGE_CLIENT_ID', 'LINKEDIN_PAGE_CLIENT_SECRET'] }
+		});
+		expect(removed.status).toBe(200);
+		expect((await platformCredentialStatus(db, TEST_ENV)).storedPairs.linkedin).toEqual({
+			required: true,
+			optional: false
+		});
+		expect((await resolvePlatformCredentials(db, TEST_ENV, 'linkedin'))?.values).toEqual({
+			LINKEDIN_CLIENT_ID: 'member-id',
+			LINKEDIN_CLIENT_SECRET: 'member-secret'
+		});
+
+		// Names the platform does not read remove nothing.
+		await call(appDELETE, {
+			platform: 'linkedin',
+			method: 'DELETE',
+			body: { names: ['NOT_A_SECRET_NAME'] }
+		});
+		expect((await platformCredentialStatus(db, TEST_ENV)).storedPairs.linkedin).toEqual({
+			required: true,
+			optional: false
+		});
+
+		// Removing the last pair takes the row.
+		await call(appDELETE, {
+			platform: 'linkedin',
+			method: 'DELETE',
+			body: { names: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'] }
+		});
+		expect((await platformCredentialStatus(db, TEST_ENV)).storedPairs.linkedin).toEqual({
+			required: false,
+			optional: false
+		});
+		expect(await resolvePlatformCredentials(db, TEST_ENV, 'linkedin')).toBeNull();
+	});
+
 	it('refuses API keys, unknown platforms, and an unverified session', async () => {
 		expect((await call(appPUT, { body: X_APP, locals: session(TEST_ENV, 'bearer') })).status).toBe(
 			401

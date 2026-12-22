@@ -6,7 +6,8 @@ import {
 	configuredByEnv,
 	deletePlatformCredentials,
 	platformCredentialStatus,
-	savePlatformCredentials
+	savePlatformCredentials,
+	writesRequired
 } from '#lib/server/platform-credentials.js';
 import { requireSession } from '#lib/server/require.js';
 
@@ -40,11 +41,15 @@ export const PUT: RequestHandler = async ({ locals, params, request }) => {
 		requireSession(locals.user, locals.authMethod);
 		const id = platformFrom(params.platform);
 		if (!id) return fail('Unknown platform', 404);
-		if (configuredByEnv(locals.env, id)) {
-			return fail(`${platformName(id)} is already set up with Worker secrets`, 409);
-		}
 		const body = await request.json().catch(() => null);
 		if (!body || typeof body !== 'object') return fail('Invalid JSON body', 400);
+		// Worker secrets win for the names they cover, so the dialog must not
+		// store values that can never resolve. The guard reads the names this
+		// request writes: a LinkedIn save can carry just the Page pair, which
+		// resolves on its own, so the member pair in env must not dead-end it.
+		if (configuredByEnv(locals.env, id) && writesRequired(id, body as Record<string, unknown>)) {
+			return fail(`${platformName(id)} is already set up with Worker secrets`, 409);
+		}
 		try {
 			await savePlatformCredentials(locals.db, locals.env, id, body as Record<string, unknown>);
 		} catch (err) {
@@ -57,12 +62,21 @@ export const PUT: RequestHandler = async ({ locals, params, request }) => {
 	}
 };
 
-export const DELETE: RequestHandler = async ({ locals, params }) => {
+export const DELETE: RequestHandler = async ({ locals, params, request }) => {
 	try {
 		requireSession(locals.user, locals.authMethod);
 		const id = platformFrom(params.platform);
 		if (!id) return fail('Unknown platform', 404);
-		await deletePlatformCredentials(locals.db, id);
+		// An optional body names the secret names to remove; the LinkedIn dialog
+		// sends the open tab's pair so removing it leaves the other pair stored.
+		const body = await request.json().catch(() => null);
+		const names =
+			body && typeof body === 'object' && Array.isArray((body as { names?: unknown }).names)
+				? (body as { names: unknown[] }).names.filter(
+						(name): name is string => typeof name === 'string'
+					)
+				: undefined;
+		await deletePlatformCredentials(locals.db, locals.env, id, names);
 		return ok(await statusFor(locals, id));
 	} catch (err) {
 		return handleError(err);
