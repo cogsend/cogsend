@@ -179,8 +179,8 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		) {
 			return addConnection(ownerId, {
 				platform: 'linkedin',
-				handle: 'mailrith',
-				displayName: 'Mailrith',
+				handle: 'page-one',
+				displayName: 'Page One',
 				metaJson: JSON.stringify(meta),
 				credentialsEncrypted: await encryptJson(
 					{ accessToken: 'org-tok' },
@@ -209,15 +209,15 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 			});
 			const seen = stubRecording((url) =>
 				url.includes('/rest/organizations/111')
-					? Response.json({ localizedName: 'Mailrith Page', vanityName: 'mailrith-page' })
+					? Response.json({ localizedName: 'Page One Ltd', vanityName: 'page-one-ltd' })
 					: Response.json({ name: 'Li User', email: 'li@example.com' })
 			);
 			const res = await verify(conn);
 			expect(res.status).toBe(200);
 			const row = await statusOf(conn);
 			expect(row.status).toBe('active');
-			expect(row.displayName).toBe('Mailrith Page');
-			expect(row.handle).toBe('mailrith-page');
+			expect(row.displayName).toBe('Page One Ltd');
+			expect(row.handle).toBe('page-one-ltd');
 			// The page profile was fetched; member userinfo never was.
 			expect(seen.some((u) => u.includes('/rest/organizations/111'))).toBe(true);
 			expect(seen.some((u) => u.includes('/v2/userinfo'))).toBe(false);
@@ -232,7 +232,7 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 			stubRecording((url) =>
 				url.includes('/rest/organizations/111')
 					? Response.json({
-							localizedName: 'Mailrith Page',
+							localizedName: 'Page One Ltd',
 							logoV2: { cropped: 'urn:li:digitalmediaAsset:D560Blogo' }
 						})
 					: Response.json({ name: 'Li User', email: 'li@example.com' })
@@ -249,7 +249,7 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 			);
 			stubRecording((url) =>
 				url.includes('/rest/organizations/111')
-					? Response.json({ localizedName: 'Mailrith Page' })
+					? Response.json({ localizedName: 'Page One Ltd' })
 					: Response.json({ name: 'Li User', email: 'li@example.com' })
 			);
 			expect((await verify(conn)).status).toBe(200);

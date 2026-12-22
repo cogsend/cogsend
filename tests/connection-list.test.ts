@@ -34,8 +34,8 @@ describe('listConnections LinkedIn logo resolution', () => {
 			id,
 			userId,
 			platform: 'linkedin',
-			displayName: 'Mailrith',
-			handle: 'mailrith',
+			displayName: 'Page One',
+			handle: 'page-one',
 			avatarUrl,
 			metaJson: JSON.stringify({ organizationUrn: 'urn:li:organization:111' }),
 			credentialsEncrypted: await encryptJson(

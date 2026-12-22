@@ -875,7 +875,7 @@ describe('publishTarget integration', () => {
 			),
 			metaJson: JSON.stringify({
 				maxCharacters: 3000,
-				organizationUrn: 'urn:li:organization:117184174'
+				organizationUrn: 'urn:li:organization:999'
 			}),
 			status: 'active',
 			createdAt: now,
@@ -910,7 +910,7 @@ describe('publishTarget integration', () => {
 		expect(result.status).toBe('published');
 		expect(result.remotePostId).toBe('urn:li:share:7000000000000000000');
 		expect(posts).toHaveLength(1);
-		expect(posts[0].author).toBe('urn:li:organization:117184174');
+		expect(posts[0].author).toBe('urn:li:organization:999');
 	});
 
 	describe('refreshDraftStatus', () => {

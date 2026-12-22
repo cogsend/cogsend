@@ -138,7 +138,7 @@ describe('linkedin oauth callback', () => {
 			id: orgId,
 			userId: pageUserId,
 			platform: 'linkedin',
-			displayName: 'Mailrith',
+			displayName: 'Page One',
 			handle: 'li@example.com',
 			avatarUrl: null,
 			instanceUrl: null,
@@ -185,7 +185,7 @@ describe('linkedin oauth callback', () => {
 		const org = rows.find((r) => r.id === orgId);
 		expect(org).toBeDefined();
 		expect(JSON.parse(org!.metaJson ?? '{}').organizationUrn).toBe('urn:li:organization:111');
-		expect(org!.displayName).toBe('Mailrith');
+		expect(org!.displayName).toBe('Page One');
 		const member = rows.find((r) => r.id !== orgId);
 		expect(JSON.parse(member!.metaJson ?? '{}').personUrn).toBe('urn:li:person:li-sub-1');
 	});
