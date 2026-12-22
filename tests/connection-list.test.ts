@@ -35,7 +35,7 @@ describe('listConnections LinkedIn logo resolution', () => {
 		});
 	}
 
-	async function addLinkedinRow(avatarUrl: string | null) {
+	async function addLinkedinRow(avatarUrl: string | null, token = 'org-tok') {
 		const id = newId();
 		await db.insert(connections).values({
 			id,
@@ -45,10 +45,7 @@ describe('listConnections LinkedIn logo resolution', () => {
 			handle: 'page-one',
 			avatarUrl,
 			metaJson: JSON.stringify({ organizationUrn: 'urn:li:organization:111' }),
-			credentialsEncrypted: await encryptJson(
-				{ accessToken: 'org-tok' },
-				TEST_ENV.APP_ENCRYPTION_KEY
-			),
+			credentialsEncrypted: await encryptJson({ accessToken: token }, TEST_ENV.APP_ENCRYPTION_KEY),
 			status: 'active',
 			createdAt: new Date(),
 			updatedAt: new Date()
@@ -230,6 +227,58 @@ describe('listConnections LinkedIn logo resolution', () => {
 		expect(byId.get(idA)).toBe('https://media.licdn.com/dms/image/a');
 		expect(byId.get(idB)).toBe('https://media.licdn.com/dms/image/b');
 		expect(fetchStub).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a same-round success when another token fails on the same URN', async () => {
+		await seed();
+		// Two rows share one logo but not one token: a stale row and a fresh
+		// connect of the same Page can leave exactly this pair behind.
+		const urn = 'urn:li:digitalmediaAsset:Shared';
+		await addLinkedinRow(urn, 'live-tok');
+		await addLinkedinRow(urn, 'dead-tok');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_input: unknown, init?: RequestInit) => {
+				// providerFetch hands the stub a real Headers object, so read the
+				// bearer token through .get rather than a plain property access.
+				const headers = init?.headers;
+				const auth =
+					headers instanceof Headers
+						? headers.get('Authorization')
+						: (headers as Record<string, string> | undefined)?.Authorization;
+				if ((auth ?? '').includes('dead-tok')) {
+					throw new Error('token revoked');
+				}
+				return Response.json({
+					results: {
+						'urn:li:image:Shared': { downloadUrl: 'https://media.licdn.com/dms/image/shared' }
+					}
+				});
+			})
+		);
+		const { tasks, schedule } = taskCollector();
+		await listConnections(db, TEST_ENV, userId, { schedule });
+		await Promise.all(tasks);
+		// The dead token's failure must not back off the URN the live token
+		// resolved in the same round.
+		const after = await listConnections(db, TEST_ENV, userId, { schedule });
+		expect(after.connections.map((c) => c.avatarUrl)).toEqual([
+			'https://media.licdn.com/dms/image/shared',
+			'https://media.licdn.com/dms/image/shared'
+		]);
+		expect(tasks).toHaveLength(1);
+	});
+
+	it('ships a miss as null and stays silent when the caller supplies no scheduler', async () => {
+		await seed();
+		await addLinkedinRow('urn:li:digitalmediaAsset:NoSched');
+		const fetchStub = vi.fn(async () => {
+			throw new Error('must not fetch');
+		});
+		vi.stubGlobal('fetch', fetchStub);
+		const result = await listConnections(db, TEST_ENV, userId);
+		expect(result.connections[0].avatarUrl).toBeNull();
+		expect(fetchStub).not.toHaveBeenCalled();
 	});
 
 	it('passes a non-URN avatar through untouched without fetching', async () => {

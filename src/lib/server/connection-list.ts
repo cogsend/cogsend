@@ -14,7 +14,7 @@ import {
 	rememberLinkedinLogoOutcomes
 } from './linkedin-logo-cache';
 
-/** Schedules work to run on after the response; the task handed over never
+/** Schedules work to run after the response; the task handed over never
  *  rejects. Callers pass `locals.waitUntil` (or the MCP context's) so the
  *  resolution outlives the request that scheduled it. */
 export type BackgroundTask = (task: Promise<unknown>) => void;
@@ -81,24 +81,34 @@ async function resolvePendingLogoUrns(
 	// picker submission share a token, so they resolve together, and a doomed
 	// token is spent once instead of once per row.
 	const byToken = new Map<string, string[]>();
+	const unusable: string[] = [];
 	for (const row of logoRows) {
 		const cred = stored.find((c) => c.id === row.id);
-		if (!cred) continue;
+		// A row whose blob is gone or carries no token can never resolve, so it
+		// joins the failures: the backoff then stops every later list load from
+		// re-querying and re-decrypting it forever.
+		if (!cred) {
+			unusable.push(row.avatarUrl);
+			continue;
+		}
 		try {
 			const creds = await decryptJson<ConnectionCredentials>(
 				cred.credentialsEncrypted,
 				env.APP_ENCRYPTION_KEY
 			);
-			if (!creds.accessToken) continue;
+			if (!creds.accessToken) {
+				unusable.push(row.avatarUrl);
+				continue;
+			}
 			const list = byToken.get(creds.accessToken) ?? [];
 			list.push(row.avatarUrl);
 			byToken.set(creds.accessToken, list);
 		} catch {
-			/* undecryptable blob: this row's URN stays unresolved */
+			unusable.push(row.avatarUrl);
 		}
 	}
 	const resolved = new Map<string, string>();
-	const failed: string[] = [];
+	const failed: string[] = [...unusable];
 	await Promise.all(
 		[...byToken].map(async ([token, urns]) => {
 			const urls = await linkedinResolveLogoUrls(urns, token);

@@ -26,8 +26,14 @@ export const LOGO_FAILURE_BACKOFF_MS = 6 * 60 * 60 * 1000;
 type CachedLogo = { url?: string; urlExpiresAt?: number; failedAt?: number };
 export type LinkedinLogoCache = Record<string, CachedLogo>;
 
-export async function readLinkedinLogoCache(db: AppDb): Promise<LinkedinLogoCache> {
-	return parseJson<LinkedinLogoCache>(await readAppSetting(db, LOGO_CACHE_SETTING), {});
+export async function readLinkedinLogoCache(
+	db: AppDb,
+	opts: { fresh?: boolean } = {}
+): Promise<LinkedinLogoCache> {
+	return parseJson<LinkedinLogoCache>(
+		await readAppSetting(db, LOGO_CACHE_SETTING, { fresh: opts.fresh }),
+		{}
+	);
 }
 
 /** The cached URL for a URN, or null when absent or past its expiry. */
@@ -51,18 +57,22 @@ export function linkedinLogoBackingOff(
 }
 
 /**
- * Record one resolution round's outcomes. The read-merge-write can drop an
- * entry when two isolates resolve at once; a dropped entry costs one
- * re-resolution later, which the budget absorbs.
+ * Record one resolution round's outcomes. A URN the round resolved is kept
+ * even when another token's lookup of the same URN failed in it: two rows can
+ * share one logo while their tokens differ, and the live resolution is the
+ * truth about the logo. The read bypasses the app-settings memo so the merge
+ * does not start from a minute-old snapshot; a read-merge-write can still
+ * drop an entry when two isolates resolve at once, and a dropped entry costs
+ * one re-resolution later, which the budget absorbs.
  */
 export async function rememberLinkedinLogoOutcomes(
 	db: AppDb,
 	resolved: ReadonlyMap<string, string>,
 	failed: readonly string[]
 ): Promise<void> {
-	const cache = await readLinkedinLogoCache(db);
+	const cache = await readLinkedinLogoCache(db, { fresh: true });
 	const now = Date.now();
 	for (const [urn, url] of resolved) cache[urn] = { url, urlExpiresAt: now + LOGO_URL_TTL_MS };
-	for (const urn of failed) cache[urn] = { failedAt: now };
+	for (const urn of failed) if (!resolved.has(urn)) cache[urn] = { failedAt: now };
 	await writeAppSetting(db, LOGO_CACHE_SETTING, JSON.stringify(cache));
 }
