@@ -549,12 +549,15 @@
 		appFormError = null;
 		appFormWarning = null;
 		setupTab = tab;
-		// Step 2 holds the tab's form and, once its pair is set, its Connect
-		// button: a tab that is ready to connect opens on it instead of making
-		// the visitor unfold the step to find the way in.
+		// Step 2 holds the tab's form and, once a pair is set, that tab's
+		// Connect button — and the tabs themselves live inside it. A panel
+		// with any pair set opens on the expanded step, so the ready tab is
+		// reachable without unfolding the step first.
 		step2Open =
 			credentialSources[platform] === 'app' ||
-			(platform === 'linkedin' && linkedinTabConfigured(tab, secretPresence));
+			(platform === 'linkedin' &&
+				(linkedinTabConfigured('profile', secretPresence) ||
+					linkedinTabConfigured('page', secretPresence)));
 		step3Open = false;
 		modalForm = 'none';
 		setupPanel = platform;
