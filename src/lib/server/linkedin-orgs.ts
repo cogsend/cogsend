@@ -5,6 +5,7 @@ import { encryptJson } from './crypto';
 import { newId, parseJson, type AppDb } from './db/client';
 import { connections } from './db/schema';
 import { findExistingConnection } from './oauth-callback';
+import { forgetLinkedinLogoFailure } from './linkedin-logo-cache';
 
 /** The org token plus the app pair that issued it, kept with the pick until
  *  the operator chooses pages, so page tokens never reach the browser. */
@@ -92,6 +93,8 @@ export async function upsertLinkedinOrgConnection(input: {
 			.update(connections)
 			.set(avatarUrl ? { ...update, avatarUrl } : update)
 			.where(eq(connections.id, existing.id));
+		const logoUrn = avatarUrl ?? existing.avatarUrl;
+		if (logoUrn) await forgetLinkedinLogoFailure(input.db, logoUrn);
 	} else {
 		await input.db.insert(connections).values({
 			id: newId(),

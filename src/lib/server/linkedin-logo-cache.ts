@@ -76,3 +76,13 @@ export async function rememberLinkedinLogoOutcomes(
 	for (const urn of failed) if (!resolved.has(urn)) cache[urn] = { failedAt: now };
 	await writeAppSetting(db, LOGO_CACHE_SETTING, JSON.stringify(cache));
 }
+
+/** Drop a URN's failure when its Page is connected again: the backoff belongs
+ *  to the old token, and leaving it would hide the logo for hours after a
+ *  reconnect that fixed the cause. */
+export async function forgetLinkedinLogoFailure(db: AppDb, urn: string): Promise<void> {
+	const cache = await readLinkedinLogoCache(db, { fresh: true });
+	if (cache[urn]?.failedAt === undefined) return;
+	delete cache[urn];
+	await writeAppSetting(db, LOGO_CACHE_SETTING, JSON.stringify(cache));
+}

@@ -5,6 +5,7 @@ import { appSettings, connections, users } from '#lib/server/db/schema.js';
 import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import { encryptJson } from '#lib/server/crypto.js';
 import { listConnections } from '#lib/server/connection-list.js';
+import { upsertLinkedinOrgConnection } from '#lib/server/linkedin-orgs.js';
 import { LOGO_FAILURE_BACKOFF_MS, LOGO_URL_TTL_MS } from '#lib/server/linkedin-logo-cache.js';
 
 /**
@@ -126,6 +127,50 @@ describe('listConnections LinkedIn logo resolution', () => {
 		const result = await listConnections(db, TEST_ENV, userId, { schedule });
 		expect(result.connections[0].avatarUrl).toBeNull();
 		await Promise.all(tasks);
+	});
+
+	it('resolves the logo on the first load after a reconnect ends the backoff', async () => {
+		await seed();
+		const urn = 'urn:li:digitalmediaAsset:D560Blogo';
+		await addLinkedinRow(urn, 'dead-tok');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_url: string, init: RequestInit) =>
+				new Headers(init.headers).get('authorization') === 'Bearer live-tok'
+					? Response.json({
+							results: {
+								'urn:li:image:D560Blogo': { downloadUrl: 'https://media.licdn.com/dms/image/logo' }
+							}
+						})
+					: new Response('expired', { status: 401 })
+			)
+		);
+		const { tasks, schedule } = taskCollector();
+		await listConnections(db, TEST_ENV, userId, { schedule });
+		await Promise.all(tasks);
+
+		// The profile lookup soft-failed, so the reconnect carries no logo URN
+		// and the stored one is what the backoff has to be lifted for.
+		await upsertLinkedinOrgConnection({
+			db,
+			userId,
+			clientId: 'id',
+			clientSecret: 'secret',
+			encryptionKey: TEST_ENV.APP_ENCRYPTION_KEY,
+			token: { accessToken: 'live-tok' },
+			organization: {
+				id: '111',
+				authorUrn: 'urn:li:organization:111',
+				name: 'Page One',
+				vanityName: 'page-one',
+				nameFetched: false
+			}
+		});
+		await listConnections(db, TEST_ENV, userId, { schedule });
+		await Promise.all(tasks);
+		const result = await listConnections(db, TEST_ENV, userId, { schedule });
+		expect(result.connections).toHaveLength(1);
+		expect(result.connections[0].avatarUrl).toBe('https://media.licdn.com/dms/image/logo');
 	});
 
 	it('backs off after a failure instead of retrying per load', async () => {
