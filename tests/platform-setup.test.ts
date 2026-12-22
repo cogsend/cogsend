@@ -10,6 +10,7 @@ import {
 	emptyStateSentence,
 	isOAuthPlatform,
 	joinPlatformNames,
+	linkedinTabConfigured,
 	missingSecrets,
 	needsSetup,
 	platformConfigured,
@@ -217,6 +218,48 @@ describe('platform setup data', () => {
 		]);
 		// Threads has nothing optional.
 		expect(PLATFORM_SETUP.threads.optionalSecrets).toBeUndefined();
+	});
+});
+
+describe('LinkedIn tab readiness', () => {
+	// The presence map does not track where a value came from: a pair counts
+	// whether it sits in Worker secrets or in the stored blob, because the
+	// connect route resolves either.
+	it('reads each tab against its own pair', () => {
+		expect(
+			linkedinTabConfigured('profile', {
+				LINKEDIN_CLIENT_ID: true,
+				LINKEDIN_CLIENT_SECRET: true
+			})
+		).toBe(true);
+		expect(
+			linkedinTabConfigured('page', {
+				LINKEDIN_PAGE_CLIENT_ID: true,
+				LINKEDIN_PAGE_CLIENT_SECRET: true
+			})
+		).toBe(true);
+	});
+	it('never lets one pair stand in for the other', () => {
+		// The reconnect case: a Page row whose instance only posts to company
+		// pages has the Page pair and no member pair, and the member pair alone
+		// must not make the Page tab look connectable.
+		expect(
+			linkedinTabConfigured('page', {
+				LINKEDIN_CLIENT_ID: true,
+				LINKEDIN_CLIENT_SECRET: true
+			})
+		).toBe(false);
+		expect(
+			linkedinTabConfigured('profile', {
+				LINKEDIN_PAGE_CLIENT_ID: true,
+				LINKEDIN_PAGE_CLIENT_SECRET: true
+			})
+		).toBe(false);
+	});
+	it('is false while a pair is half set or empty', () => {
+		expect(linkedinTabConfigured('profile', { LINKEDIN_CLIENT_ID: true })).toBe(false);
+		expect(linkedinTabConfigured('page', { LINKEDIN_PAGE_CLIENT_SECRET: true })).toBe(false);
+		expect(linkedinTabConfigured('page', {})).toBe(false);
 	});
 });
 

@@ -221,6 +221,20 @@ export function platformConfigured(id: OAuthPlatformId, present: Record<string, 
 	return PLATFORM_SETUP[id].secrets.every((name) => present[name] === true);
 }
 
+/** A LinkedIn dialog tab whose own app pair is fully present, from either
+ *  source (Worker secrets or the stored blob). The tab can connect straight
+ *  away once its pair is set, and a Page-row reconnect checks the Page pair
+ *  rather than the member one, because an instance that only posts to company
+ *  pages never sets the member pair. */
+export function linkedinTabConfigured(
+	tab: 'profile' | 'page',
+	present: Record<string, boolean>
+): boolean {
+	const { secrets, optionalSecrets = [] } = PLATFORM_SETUP.linkedin;
+	const names = tab === 'page' ? optionalSecrets : secrets;
+	return names.length > 0 && names.every((name) => present[name] === true);
+}
+
 /** The command for exactly these secret names, in the order given. The dialog
  *  builds it from the selected tab's missing names: LinkedIn has two apps, and
  *  one combined command would name a pair the open tab does not collect. */

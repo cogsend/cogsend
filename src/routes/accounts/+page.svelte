@@ -14,6 +14,7 @@
 		callbackUri,
 		emptyStateSentence,
 		isOAuthPlatform,
+		linkedinTabConfigured,
 		needsSetup,
 		platformSecretNames,
 		secretsPutCommandFor,
@@ -547,7 +548,12 @@
 		appFormError = null;
 		appFormWarning = null;
 		setupTab = tab;
-		step2Open = credentialSources[platform] === 'app';
+		// Step 2 holds the tab's form and, once its pair is set, its Connect
+		// button: a tab that is ready to connect opens on it instead of making
+		// the visitor unfold the step to find the way in.
+		step2Open =
+			credentialSources[platform] === 'app' ||
+			(platform === 'linkedin' && linkedinTabConfigured(tab, secretPresence));
 		step3Open = false;
 		modalForm = 'none';
 		setupPanel = platform;
@@ -1346,6 +1352,8 @@
 								: setup.secrets
 							: secretNames}
 					{@const missing = tabSecrets.filter((name) => !secretPresence[name])}
+					{@const tabPairReady =
+						setupPanel === 'linkedin' && linkedinTabConfigured(setupTab, secretPresence)}
 					{@const alreadySet = tabSecrets.filter((name) => secretPresence[name])}
 					{@const linkedinAnyMissing =
 						setup.secrets.some((name) => !secretPresence[name]) ||
@@ -1583,6 +1591,22 @@
 										</p>
 									{/if}
 									<div class="flex items-center gap-3">
+										{#if tabPairReady}
+											<!-- The tab's pair is already set (Worker secrets or the
+											     stored blob), so connecting needs no typing: the connect
+											     route resolves the same pair the form would save over. -->
+											<button
+												type="button"
+												data-testid="setup-connect"
+												onclick={() =>
+													void connectOAuth(
+														panel,
+														setupTab === 'page' ? { target: 'organization' } : {}
+													)}
+												class="rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800"
+												>Connect</button
+											>
+										{/if}
 										<button
 											type="submit"
 											disabled={appFormBusy}
