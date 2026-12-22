@@ -125,16 +125,57 @@ export async function resolvePlatformCredentials(
 	return hasRequired(id, fromApp) ? { values: fromApp, source: 'app' } : null;
 }
 
+/**
+ * Specific secret names of a platform resolved on their own — the LinkedIn
+ * org-app pair lives beside the member pair in the same blob and must not be
+ * gated by the member pair's presence. Worker secrets win when the whole set
+ * is there, else the stored blob; a half-set from either source is no set.
+ */
+export async function resolveOptionalSecretValues(
+	db: AppDb,
+	env: AppEnv,
+	id: OAuthPlatformId,
+	names: readonly string[]
+): Promise<Record<string, string> | null> {
+	const fromEnv: Record<string, string> = {};
+	for (const name of names) {
+		const value = (env as unknown as Record<string, unknown>)[name];
+		if (typeof value === 'string' && value.length > 0) fromEnv[name] = value;
+	}
+	if (names.every((name) => fromEnv[name])) return fromEnv;
+	const fromApp = await storedValues(db, env, id);
+	const stored: Record<string, string> = {};
+	for (const name of names) if (fromApp[name]) stored[name] = fromApp[name];
+	return names.every((name) => stored[name]) ? stored : null;
+}
+
 export type PlatformCredentialStatus = {
 	configured: PlatformConfigured;
-	/** Per secret name: available from the source that will be used, or, for a
-	 *  platform with no complete source, from either one. */
+	/** Per secret name: whether any source has it. Read from every source rather
+	 *  than the winning one alone, because the LinkedIn Page pair resolves
+	 *  independently of the member pair that picks the winner. */
 	secrets: Record<string, boolean>;
+	/** Per secret name: whether the Worker secrets specifically hold it. Distinct
+	 *  from `secrets` so the dialog can warn when a pair saved there is shadowed
+	 *  by env values that keep winning until the operator removes them. */
+	envSecrets: Record<string, boolean>;
 	/** Where each configured platform's credentials come from. */
 	sources: Record<OAuthPlatformId, CredentialSource | null>;
+	/** Whether each pair is complete in the dialog-stored blob, whichever source
+	 *  wins: the accounts dialog's Page tab needs this to show its own stored
+	 *  state and Remove button, which the member-based winner cannot answer. */
+	storedPairs: Record<OAuthPlatformId, PlatformStoredPairs>;
 	/** For credentials saved in the dialog, the client id's last four
 	 *  characters: enough to tell which app is saved, never a secret. */
 	savedClientIds: Record<OAuthPlatformId, string | null>;
+};
+
+export type PlatformStoredPairs = {
+	/** The platform's required pair is complete in the dialog-stored blob. */
+	required: boolean;
+	/** The platform's optional pair is complete in the blob; false for a
+	 *  platform that has none. */
+	optional: boolean;
 };
 
 /** Every platform at once, for the accounts page: one query, no secret values. */
@@ -153,24 +194,30 @@ export async function platformCredentialStatus(
 	}
 	const stored = new Map(rows.map((row) => [row.key, row.value]));
 	const secrets: Record<string, boolean> = {};
+	const envSecrets: Record<string, boolean> = {};
 	const sources = {} as Record<OAuthPlatformId, CredentialSource | null>;
 	const configured = {} as PlatformConfigured;
+	const storedPairs = {} as Record<OAuthPlatformId, PlatformStoredPairs>;
 	const savedClientIds = {} as Record<OAuthPlatformId, string | null>;
 	for (const id of PLATFORM_IDS) {
 		const fromEnv = envValues(env, id);
 		const fromApp = await decryptStored(id, stored.get(platformAppSettingKey(id)), env);
 		const winner = resolve(id, fromEnv, fromApp);
 		sources[id] = winner?.source ?? null;
+		const optionalNames = PLATFORM_SETUP[id].optionalSecrets ?? [];
+		storedPairs[id] = {
+			required: PLATFORM_SETUP[id].secrets.every((name) => Boolean(fromApp[name])),
+			optional: optionalNames.length > 0 && optionalNames.every((name) => Boolean(fromApp[name]))
+		};
 		const savedId = fromApp[PLATFORM_SETUP[id].secrets[0]];
 		savedClientIds[id] = savedId ? savedId.slice(-4) : null;
 		for (const name of platformSecretNames(id)) {
-			secrets[name] = winner
-				? Boolean(winner.values[name])
-				: Boolean(fromEnv[name] || fromApp[name]);
+			secrets[name] = Boolean(fromEnv[name] || fromApp[name]);
+			envSecrets[name] = Boolean(fromEnv[name]);
 		}
 		configured[id] = platformConfigured(id, secrets);
 	}
-	return { configured, secrets, sources, savedClientIds };
+	return { configured, secrets, envSecrets, sources, storedPairs, savedClientIds };
 }
 
 /** True when Worker secrets already configure the platform, which the dialog's
@@ -190,9 +237,23 @@ export async function savePlatformCredentials(
 	id: OAuthPlatformId,
 	input: Record<string, unknown>
 ): Promise<void> {
-	const values = pickSecrets(id, input);
-	const missing = PLATFORM_SETUP[id].secrets.filter((name) => !values[name]);
-	if (missing.length) throw new Error(`Missing ${missing.join(', ')}`);
+	const inputValues = pickSecrets(id, input);
+	const missing = PLATFORM_SETUP[id].secrets.filter((name) => !inputValues[name]);
+	// The LinkedIn org pair is a whole app pair of its own, so it saves alone:
+	// an instance that only posts to company pages never sets the member pair.
+	const orgPairComplete =
+		id === 'linkedin' &&
+		Boolean(inputValues.LINKEDIN_PAGE_CLIENT_ID) &&
+		Boolean(inputValues.LINKEDIN_PAGE_CLIENT_SECRET);
+	if (missing.length && !orgPairComplete) throw new Error(`Missing ${missing.join(', ')}`);
+	// Only LinkedIn keeps two independent app pairs in one blob, so only its
+	// saves layer the input over what is stored, keeping the other pair. Every
+	// other platform replaces the blob: merging there let an old optional value
+	// (a Facebook config id, an X secret) survive the replacement app that does
+	// not use it. The check above ran against the input alone, so a required
+	// field left empty still fails here rather than being silently kept.
+	const values =
+		id === 'linkedin' ? { ...(await storedValues(db, env, id)), ...inputValues } : inputValues;
 	const value = await encryptJson(values, env.APP_ENCRYPTION_KEY);
 	const now = new Date();
 	await db
@@ -201,6 +262,47 @@ export async function savePlatformCredentials(
 		.onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
 }
 
-export async function deletePlatformCredentials(db: AppDb, id: OAuthPlatformId): Promise<void> {
-	await db.delete(appSettings).where(eq(appSettings.key, platformAppSettingKey(id)));
+/** Whether the input carries any of the platform's required secret names. */
+export function writesRequired(id: OAuthPlatformId, input: Record<string, unknown>): boolean {
+	const values = pickSecrets(id, input);
+	return PLATFORM_SETUP[id].secrets.some((name) => Boolean(values[name]));
+}
+
+/**
+ * Remove stored credentials. Without names the whole row goes, as it always
+ * has. With names, only those names leave the stored blob: the LinkedIn app
+ * pairs share one blob, and removing one tab's pair must not take the other's
+ * with it. Env credentials are never touched by any path.
+ */
+export async function deletePlatformCredentials(
+	db: AppDb,
+	env: AppEnv,
+	id: OAuthPlatformId,
+	names?: readonly string[]
+): Promise<void> {
+	if (!names?.length) {
+		await db.delete(appSettings).where(eq(appSettings.key, platformAppSettingKey(id)));
+		return;
+	}
+	const known = platformSecretNames(id);
+	const remove = names.filter((name) => known.includes(name));
+	if (!remove.length) return;
+	const fromApp = await storedValues(db, env, id);
+	const rest: Record<string, string> = {};
+	let removed = false;
+	for (const [name, value] of Object.entries(fromApp)) {
+		if (remove.includes(name)) removed = true;
+		else rest[name] = value;
+	}
+	if (!removed) return;
+	if (!Object.keys(rest).length) {
+		await db.delete(appSettings).where(eq(appSettings.key, platformAppSettingKey(id)));
+		return;
+	}
+	const value = await encryptJson(rest, env.APP_ENCRYPTION_KEY);
+	const now = new Date();
+	await db
+		.insert(appSettings)
+		.values({ key: platformAppSettingKey(id), value, updatedAt: now })
+		.onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
 }

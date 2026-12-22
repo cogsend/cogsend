@@ -6,6 +6,9 @@ export const GET = createOAuthCallback({
 	platform: 'linkedin',
 	pendingMarker: 'linkedin',
 	accountIdKey: 'personUrn',
+	// A company-page connection is a different account on the same platform, so
+	// a member connect must never revive or overwrite one.
+	excludeMetaKey: 'organizationUrn',
 	async complete({ pending, code, env }) {
 		const clientSecret = await decryptSecret(pending.clientSecretEnc, env.APP_ENCRYPTION_KEY);
 		const exchanged = await linkedinExchangeCode({

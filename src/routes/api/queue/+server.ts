@@ -20,9 +20,10 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			QUEUE_LIST_MAX_LIMIT
 		);
 		return ok(
-			await loadQueueList(locals.db, user.id, limit, {
+			await loadQueueList(locals.db, locals.env, user.id, limit, {
 				before: parseQueueCursor(url?.searchParams.get('before')),
-				q: parseListSearch(url?.searchParams.get('q'))
+				q: parseListSearch(url?.searchParams.get('q')),
+				schedule: locals.waitUntil
 			})
 		);
 	} catch (err) {

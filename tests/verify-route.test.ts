@@ -168,6 +168,114 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		vi.unstubAllGlobals();
 	});
 
+	describe('LinkedIn company-page verify', () => {
+		// The org branch is the trickiest routing in the connect feature: it fires
+		// only when the row's meta carries both the organization URN and its id,
+		// and proves the token through the page's own profile because the org token
+		// carries no identity scopes for the member userinfo call.
+		async function orgRow(
+			meta: Record<string, unknown>,
+			overrides: Partial<typeof connections.$inferInsert> = {}
+		) {
+			return addConnection(ownerId, {
+				platform: 'linkedin',
+				handle: 'page-one',
+				displayName: 'Page One',
+				metaJson: JSON.stringify(meta),
+				credentialsEncrypted: await encryptJson(
+					{ accessToken: 'org-tok' },
+					TEST_ENV.APP_ENCRYPTION_KEY
+				),
+				...overrides
+			});
+		}
+		const stubRecording = (handler: (url: string) => Response) => {
+			const seen: string[] = [];
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async (input: unknown) => {
+					const url = String(input);
+					seen.push(url);
+					return handler(url);
+				})
+			);
+			return seen;
+		};
+
+		it('proves a page row through the page profile, not member userinfo', async () => {
+			const conn = await orgRow({
+				organizationUrn: 'urn:li:organization:111',
+				organizationId: '111'
+			});
+			const seen = stubRecording((url) =>
+				url.includes('/rest/organizations/111')
+					? Response.json({ localizedName: 'Page One Ltd', vanityName: 'page-one-ltd' })
+					: Response.json({ name: 'Li User', email: 'li@example.com' })
+			);
+			const res = await verify(conn);
+			expect(res.status).toBe(200);
+			const row = await statusOf(conn);
+			expect(row.status).toBe('active');
+			expect(row.displayName).toBe('Page One Ltd');
+			expect(row.handle).toBe('page-one-ltd');
+			// The page profile was fetched; member userinfo never was.
+			expect(seen.some((u) => u.includes('/rest/organizations/111'))).toBe(true);
+			expect(seen.some((u) => u.includes('/v2/userinfo'))).toBe(false);
+			vi.unstubAllGlobals();
+		});
+
+		it('backfills the stored logo URN for rows connected before the logo fix', async () => {
+			const conn = await orgRow({
+				organizationUrn: 'urn:li:organization:111',
+				organizationId: '111'
+			});
+			stubRecording((url) =>
+				url.includes('/rest/organizations/111')
+					? Response.json({
+							localizedName: 'Page One Ltd',
+							logoV2: { cropped: 'urn:li:digitalmediaAsset:D560Blogo' }
+						})
+					: Response.json({ name: 'Li User', email: 'li@example.com' })
+			);
+			expect((await verify(conn)).status).toBe(200);
+			expect((await statusOf(conn)).avatarUrl).toBe('urn:li:digitalmediaAsset:D560Blogo');
+			vi.unstubAllGlobals();
+		});
+
+		it('keeps a stored logo URN when the profile carries no logo', async () => {
+			const conn = await orgRow(
+				{ organizationUrn: 'urn:li:organization:111', organizationId: '111' },
+				{ avatarUrl: 'urn:li:digitalmediaAsset:stored' }
+			);
+			stubRecording((url) =>
+				url.includes('/rest/organizations/111')
+					? Response.json({ localizedName: 'Page One Ltd' })
+					: Response.json({ name: 'Li User', email: 'li@example.com' })
+			);
+			expect((await verify(conn)).status).toBe(200);
+			expect((await statusOf(conn)).avatarUrl).toBe('urn:li:digitalmediaAsset:stored');
+			vi.unstubAllGlobals();
+		});
+
+		it('falls back to member userinfo unless the meta carries both ids', async () => {
+			// Only the URN, no organizationId: the branch condition is an AND, so
+			// this must take the member path rather than call the page profile.
+			const conn = await orgRow({ organizationUrn: 'urn:li:organization:111' });
+			const seen = stubRecording((url) =>
+				url.includes('/v2/userinfo')
+					? Response.json({ name: 'Li User', email: 'li@example.com' })
+					: Response.json({ localizedName: 'Should Not Be Used' })
+			);
+			const res = await verify(conn);
+			expect(res.status).toBe(200);
+			const row = await statusOf(conn);
+			expect(row.displayName).toBe('Li User');
+			expect(seen.some((u) => u.includes('/v2/userinfo'))).toBe(true);
+			expect(seen.some((u) => u.includes('/rest/organizations/'))).toBe(false);
+			vi.unstubAllGlobals();
+		});
+	});
+
 	it('expires a Facebook Page whose token Meta reports dead with a 400', async () => {
 		const conn = await addConnection(ownerId, {
 			platform: 'facebook',

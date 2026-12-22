@@ -31,6 +31,7 @@ import {
 	videoValidation
 } from './video';
 import { LINKEDIN_MAX_IMAGE_BYTES, LINKEDIN_MAX_IMAGES } from '#lib/domain/media-limits.js';
+import { LINKEDIN_ORG_CALLBACK_PATH } from '#lib/domain/platform-setup.js';
 import { providerFetch } from './timed-fetch';
 
 export const LINKEDIN_MAX_CHARS = 3000;
@@ -42,7 +43,26 @@ export const LINKEDIN_VIDEO_MIMES = ['video/mp4'];
 export const LINKEDIN_VERSION = '202609';
 const REFRESH_SKEW_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The Community Management API must be the only product on an app, so page
+// posting runs on a second app and authorizes with organization scopes only.
+// The member scopes (openid/profile/email/w_member_social) are what LinkedIn
+// rejects pre-consent on an app that does not carry those products, so the two
+// flows never share a scope set.
+export const LINKEDIN_ORG_SCOPES = [
+	'r_organization_social',
+	'w_organization_social',
+	'rw_organization_admin'
+] as const;
+// Sourced from the domain so the org authorize URL and the redirect URI the
+// setup text tells the operator to register are literally the same constant.
+export { LINKEDIN_ORG_CALLBACK_PATH };
+
 function authorUrn(creds: ConnectionCredentials, meta?: ConnectionMeta): string {
+	const organization = meta?.organizationUrn;
+	if (organization)
+		return organization.startsWith('urn:li:organization:')
+			? organization
+			: `urn:li:organization:${organization}`;
 	const urn = creds.personUrn || meta?.personUrn;
 	if (urn) return urn.startsWith('urn:li:person:') ? urn : `urn:li:person:${urn}`;
 	const sub = creds.openIdSub;
@@ -733,9 +753,10 @@ export function linkedinAuthorizeUrl(
 	clientId: string,
 	appUrl: string,
 	state: string,
-	scopes = ['openid', 'profile', 'email', 'w_member_social']
+	scopes = ['openid', 'profile', 'email', 'w_member_social'],
+	callbackPath = '/api/connections/linkedin/callback'
 ): string {
-	const redirect = `${appUrl.replace(/\/$/, '')}/api/connections/linkedin/callback`;
+	const redirect = `${appUrl.replace(/\/$/, '')}${callbackPath}`;
 	const params = new URLSearchParams({
 		response_type: 'code',
 		client_id: clientId,
@@ -806,7 +827,8 @@ export async function linkedinExchangeCode(
 		refreshToken: tok.refresh_token,
 		expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : undefined,
 		tokenType: 'Bearer',
-		scopes: tok.scope ? tok.scope.split(' ') : undefined,
+		// Comma-separated in LinkedIn's response despite the space-delimited request.
+		scopes: tok.scope ? tok.scope.split(/[ ,]+/).filter(Boolean) : undefined,
 		clientId: args.clientId,
 		clientSecret: args.clientSecret,
 		personUrn,
@@ -837,4 +859,241 @@ export async function linkedinVerify(
 		sub?: string;
 	};
 	return { displayName: me.name, avatarUrl: me.picture, handle: me.email || me.name || me.sub };
+}
+
+/** One company page the connecting member administers, ready to connect. */
+export interface LinkedinOrganizationOption {
+	id: string;
+	name: string;
+	vanityName?: string;
+	authorUrn: string;
+	/** The logoV2 digitalmediaAsset URN. Stable, unlike the Images API's
+	 *  expiring downloadUrl; resolve it at render with linkedinResolveLogoUrls. */
+	avatarUrn?: string;
+	/** False when the profile lookup failed or carried no name, so `name` is
+	 *  the placeholder. A reconnect must not overwrite a stored name and
+	 *  handle with it, the same way an absent logo must not erase a stored
+	 *  URN. Absent means "not recorded", which the upsert reads as fetched. */
+	nameFetched?: boolean;
+}
+
+/**
+ * The org app carries no OpenID Connect product, so there is no userinfo call
+ * here: the connection is labeled by the organization the ACLs return, not by
+ * the member. Requesting identity scopes this app cannot grant is exactly what
+ * makes LinkedIn reject the authorize before any consent.
+ */
+export async function linkedinExchangeOrgCode(
+	args: {
+		clientId: string;
+		clientSecret: string;
+		code: string;
+		appUrl: string;
+	},
+	fetchImpl: FetchLike = providerFetch
+): Promise<{
+	accessToken: string;
+	refreshToken?: string;
+	expiresAt?: number;
+	tokenType?: string;
+	scopes?: string[];
+}> {
+	const redirect = `${args.appUrl.replace(/\/$/, '')}${LINKEDIN_ORG_CALLBACK_PATH}`;
+	const body = new URLSearchParams({
+		grant_type: 'authorization_code',
+		code: args.code,
+		client_id: args.clientId,
+		client_secret: args.clientSecret,
+		redirect_uri: redirect
+	});
+	const res = await fetchImpl('https://www.linkedin.com/oauth/v2/accessToken', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+		body
+	});
+	if (!res.ok)
+		throw Object.assign(
+			new Error(
+				`LinkedIn token exchange failed (${res.status}): ${(await res.text()).slice(0, 300)}`
+			),
+			{ status: res.status }
+		);
+	const tok = (await res.json()) as {
+		access_token?: string;
+		refresh_token?: string;
+		expires_in?: number;
+		scope?: string;
+	};
+	if (!tok.access_token) throw new Error('LinkedIn token exchange returned no access token');
+	// Posting needs the write scope, and a token without it only fails later at
+	// publish with a cryptic error. Fail here, while the operator is still at the
+	// consent screen, with what to fix. Only when LinkedIn actually reports
+	// scopes — some token responses omit the field, and there is nothing to
+	// check. The response field arrives comma-separated even though the
+	// authorize request is space-delimited, so split on both separators.
+	const granted = tok.scope ? tok.scope.split(/[ ,]+/).filter(Boolean) : undefined;
+	if (granted && !granted.includes('w_organization_social'))
+		throw new Error(
+			'The LinkedIn Page app did not grant the posting scope (w_organization_social). Re-authorize and accept the page permissions.'
+		);
+	return {
+		accessToken: tok.access_token,
+		refreshToken: tok.refresh_token,
+		expiresAt: tok.expires_in ? Date.now() + tok.expires_in * 1000 : undefined,
+		tokenType: 'Bearer',
+		scopes: granted
+	};
+}
+
+/**
+ * The company pages whose ADMINISTRATOR role the member holds, with each page's
+ * own name. A page whose profile lookup fails still lists, by URN: the ACL is
+ * what decides access, the name is decoration.
+ */
+export async function linkedinOrganizations(
+	token: string,
+	fetchImpl: FetchLike = providerFetch
+): Promise<LinkedinOrganizationOption[]> {
+	const res = await fetchImpl(
+		'https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=100',
+		{ headers: restHeaders(token) }
+	);
+	if (!res.ok)
+		throw Object.assign(
+			new Error(
+				`LinkedIn organization lookup failed (${res.status}): ${(await res.text()).slice(0, 300)}`
+			),
+			{ status: res.status }
+		);
+	const data = (await res.json()) as {
+		elements?: Array<{ organization?: string; organizationTarget?: string }>;
+	};
+	// The roleAssignee finder documents the page URN under `organization`;
+	// `organizationTarget` appears in some other ACL shapes and can name a brand
+	// or sister URN, so it is only the fallback. Anything that is not an
+	// organization URN is not connectable, so skip it rather than guess.
+	const entries = (data.elements ?? [])
+		.map((element) => {
+			const urn = element.organization ?? element.organizationTarget;
+			if (!urn?.startsWith('urn:li:organization:')) return null;
+			const id = urn.split(':').pop();
+			return id ? { id, urn } : null;
+		})
+		.filter((entry): entry is { id: string; urn: string } => entry !== null);
+	// Fetch every page's profile in parallel so a member administering many pages
+	// does not stretch the callback request. Each lookup fails soft to the URN-only
+	// listing: the ACL is what decides access, the name is decoration.
+	return Promise.all(
+		entries.map(async ({ id, urn }): Promise<LinkedinOrganizationOption> => {
+			let name = 'LinkedIn organization';
+			let nameFetched = false;
+			let vanityName: string | undefined;
+			let avatarUrn: string | undefined;
+			try {
+				const profile = await fetchImpl(
+					`https://api.linkedin.com/rest/organizations/${encodeURIComponent(id)}`,
+					{
+						headers: restHeaders(token)
+					}
+				);
+				if (profile.ok) {
+					const org = (await profile.json()) as {
+						localizedName?: string;
+						vanityName?: string;
+						logoV2?: { cropped?: string; original?: string };
+					};
+					if (org.localizedName) {
+						name = org.localizedName;
+						nameFetched = true;
+					}
+					if (org.vanityName) vanityName = org.vanityName;
+					const logo = org.logoV2?.cropped || org.logoV2?.original;
+					if (typeof logo === 'string' && logo.startsWith('urn:li:')) avatarUrn = logo;
+				}
+			} catch {
+				/* keep the URN-only listing */
+			}
+			return {
+				id,
+				name,
+				nameFetched,
+				...(vanityName ? { vanityName } : {}),
+				authorUrn: urn,
+				...(avatarUrn ? { avatarUrn } : {})
+			};
+		})
+	);
+}
+
+/**
+ * Page-posting verify: the org token carries no identity scopes, so the
+ * member userinfo call would 403. The page's own profile is the proof the
+ * token still reaches the organization.
+ */
+export async function linkedinVerifyOrganization(
+	token: string,
+	organizationId: string,
+	fetchImpl: FetchLike = providerFetch
+): Promise<{ name?: string; vanityName?: string; avatarUrn?: string }> {
+	const res = await fetchImpl(
+		`https://api.linkedin.com/rest/organizations/${encodeURIComponent(organizationId)}`,
+		{ headers: restHeaders(token) }
+	);
+	if (!res.ok)
+		throw Object.assign(new Error(`LinkedIn organization verify failed (${res.status})`), {
+			status: res.status
+		});
+	const org = (await res.json()) as {
+		localizedName?: string;
+		vanityName?: string;
+		logoV2?: { cropped?: string; original?: string };
+	};
+	const logo = org.logoV2?.cropped || org.logoV2?.original;
+	return {
+		name: org.localizedName,
+		vanityName: org.vanityName,
+		...(typeof logo === 'string' && logo.startsWith('urn:li:') ? { avatarUrn: logo } : {})
+	};
+}
+
+/**
+ * Resolve stored logoV2 asset URNs to display URLs. The Images API rejects
+ * `urn:li:digitalmediaAsset:` keys outright, but the same id under
+ * `urn:li:image:` resolves in one batched call to a stable media.licdn.com
+ * CDN URL (verified live 2026-12-22). Fails soft to an empty map: an icon
+ * is never worth a failed page load.
+ */
+export async function linkedinResolveLogoUrls(
+	urns: Iterable<string>,
+	token: string,
+	fetchImpl: FetchLike = providerFetch
+): Promise<Map<string, string>> {
+	const unique = [...new Set(urns)].filter((u) => typeof u === 'string' && u.startsWith('urn:'));
+	const resolved = new Map<string, string>();
+	if (!unique.length) return resolved;
+	// Stored URNs are digitalmediaAsset keys; an image-shaped URN (if one is
+	// ever stored) passes through instead of colliding with a re-typed twin.
+	const byImageUrn = new Map(
+		unique.map((u) => [
+			u.startsWith('urn:li:image:') ? u : u.replace(/^urn:li:[^:]+:/, 'urn:li:image:'),
+			u
+		])
+	);
+	try {
+		const res = await fetchImpl(
+			`https://api.linkedin.com/rest/images?ids=List(${[...byImageUrn.keys()]
+				.map((u) => encodeURIComponent(u))
+				.join(',')})`,
+			{ headers: restHeaders(token) }
+		);
+		if (!res.ok) return resolved;
+		const body = (await res.json()) as { results?: Record<string, { downloadUrl?: string }> };
+		for (const [imageUrn, originalUrn] of byImageUrn) {
+			const url = body.results?.[imageUrn]?.downloadUrl;
+			if (url) resolved.set(originalUrn, url);
+		}
+	} catch {
+		/* fail soft: the avatar renders as the initials fallback */
+	}
+	return resolved;
 }

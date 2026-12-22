@@ -20,6 +20,12 @@ export type PlatformSetup = {
 	optionalSecrets?: readonly string[];
 	/** Callback path to register with the provider; the origin is the deployment's. */
 	callbackPath: string;
+	/** Further redirect URIs the deployment must register, each with the name the
+	 *  setup text gives the app it belongs to and the console wording of the
+	 *  redirect field that app's URI goes in. LinkedIn's company-page flow runs
+	 *  on a second app whose callback path differs, so registering only
+	 *  `callbackPath` on that app guarantees a redirect mismatch. */
+	additionalCallbacks?: readonly { path: string; label: string; redirectField: string }[];
 	/** Where the app is created, linked from the dialog so nobody has to guess
 	 * which of a provider's several consoles is the right one. */
 	consoleUrl: string;
@@ -29,6 +35,16 @@ export type PlatformSetup = {
 	 * use case, an app type. The step people skip, and then wonder why the
 	 * client id is missing. */
 	consoleRequirement: string;
+	/** A further paragraph for the console step, rendered below the member
+	 *  redirect URI (the Page app's rule belongs beside the Page app's URI) and
+	 *  carried into the agent prompt. LinkedIn uses it for the rule that the
+	 *  Community Management API must be alone on its app. */
+	extraRequirement?: string;
+	/** Step 2's requirement for the target='organization' agent prompt, when
+	 *  the second app's product set differs: LinkedIn's Page app carries only
+	 *  the Community Management API, so its prompt must not name the member
+	 *  products the profile app adds. */
+	orgConsoleRequirement?: string;
 	/** The console field that takes the redirect URI, named the way the page
 	 * names it — providers word this differently and the URI is compared
 	 * character by character. */
@@ -39,16 +55,41 @@ export type PlatformSetup = {
 	note?: string;
 };
 
+/**
+ * The callback the LinkedIn company-page flow lands on. It belongs to a second
+ * app (the one whose only product is the Community Management API), so the
+ * operator registers it beside the member callback. The provider imports this
+ * constant to build the org authorize URL, so the registered URI and the one
+ * the flow requests can never drift.
+ */
+export const LINKEDIN_ORG_CALLBACK_PATH = '/api/connections/linkedin/org/callback';
+
 export const PLATFORM_SETUP: Record<OAuthPlatformId, PlatformSetup> = {
 	linkedin: {
 		secrets: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
+		optionalSecrets: ['LINKEDIN_PAGE_CLIENT_ID', 'LINKEDIN_PAGE_CLIENT_SECRET'],
 		callbackPath: '/api/connections/linkedin/callback',
+		// The company-page app authorizes on its own callback, so the operator
+		// registers it beside the member callback. The provider imports this same
+		// constant to build the org authorize URL, so the two cannot drift.
+		additionalCallbacks: [
+			{
+				path: LINKEDIN_ORG_CALLBACK_PATH,
+				label: 'the LinkedIn Page app',
+				redirectField: 'the Auth tab → Authorized redirect URLs for your LinkedIn Page app'
+			}
+		],
 		consoleUrl: 'https://www.linkedin.com/developers/apps',
 		consoleName: 'LinkedIn Developer Portal',
 		consoleRequirement:
 			'Create the app, then add the Share on LinkedIn and Sign In with LinkedIn using OpenID Connect products: the first allows posting, the second returns the profile the account list shows.',
+		extraRequirement:
+			'LinkedIn Page posting needs an app with only the Community Management API product. LinkedIn requires that product to be alone in its own app.',
+		orgConsoleRequirement:
+			'Create the app, then add only the Community Management API product: LinkedIn requires that product to be alone in its own app, so it cannot share one with the profile app.',
 		redirectField: 'the Auth tab → Authorized redirect URLs for your app',
-		docsAnchor: 'linkedin'
+		docsAnchor: 'linkedin',
+		note: 'LinkedIn Page posting runs on the second app: LINKEDIN_PAGE_CLIENT_ID and LINKEDIN_PAGE_CLIENT_SECRET come from an app whose only product is the Community Management API.'
 	},
 	threads: {
 		secrets: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],
@@ -152,10 +193,12 @@ export function platformSecretNames(id: OAuthPlatformId): readonly string[] {
 }
 
 /** What a form field for the secret is called, in the provider console's own
- *  words: `X_CLIENT_SECRET` is "Client secret", `THREADS_APP_ID` is "App ID". */
+ *  words: `X_CLIENT_SECRET` is "Client secret", `THREADS_APP_ID` is "App ID".
+ *  The LinkedIn tabs carry the profile/Page context, so the Page app's names
+ *  drop the "page" segment and read like every other platform's fields. */
 export function secretLabel(name: string): string {
 	const words = name.split('_').slice(1).join(' ').toLowerCase();
-	const label = words.replace(/\bid\b/, 'ID');
+	const label = words.replace(/^(?:org|page) /, '').replace(/\bid\b/, 'ID');
 	return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
@@ -185,14 +228,25 @@ export function platformConfigured(id: OAuthPlatformId, present: Record<string, 
 	return PLATFORM_SETUP[id].secrets.every((name) => present[name] === true);
 }
 
-/** The command for exactly these secret names, in the order given. */
-export function secretsPutCommandFor(names: readonly string[]): string {
-	return `npm run secrets:put ${names.join(' ')}`;
+/** A LinkedIn dialog tab whose own app pair is fully present, from either
+ *  source (Worker secrets or the stored blob). The tab can connect straight
+ *  away once its pair is set, and a Page-row reconnect checks the Page pair
+ *  rather than the member one, because an instance that only posts to company
+ *  pages never sets the member pair. */
+export function linkedinTabConfigured(
+	tab: 'profile' | 'page',
+	present: Record<string, boolean>
+): boolean {
+	const { secrets, optionalSecrets = [] } = PLATFORM_SETUP.linkedin;
+	const names = tab === 'page' ? optionalSecrets : secrets;
+	return names.length > 0 && names.every((name) => present[name] === true);
 }
 
-/** The whole set for a platform: what the docs and tests quote. */
-export function secretsPutCommand(id: OAuthPlatformId): string {
-	return secretsPutCommandFor(platformSecretNames(id));
+/** The command for exactly these secret names, in the order given. The dialog
+ *  builds it from the selected tab's missing names: LinkedIn has two apps, and
+ *  one combined command would name a pair the open tab does not collect. */
+export function secretsPutCommandFor(names: readonly string[]): string {
+	return `npm run secrets:put ${names.join(' ')}`;
 }
 
 /** Must equal what the connect route sends the provider, so it takes the

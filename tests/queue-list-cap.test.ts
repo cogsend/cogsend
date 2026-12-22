@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newId } from '#lib/server/db/client.js';
 import { connections, drafts, publishTargets, users } from '#lib/server/db/schema.js';
-import { createTestDb } from '#lib/server/db/test.js';
+import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import { loadQueueList, QUEUE_LIST_LIMIT } from '#lib/server/post-list.js';
 
 describe('loadQueueList keeps its id lists inside the D1 cap', () => {
@@ -54,7 +54,7 @@ describe('loadQueueList keeps its id lists inside the D1 cap', () => {
 			}
 			// Seeding is not what is under test.
 			harness.reset();
-			const page = await loadQueueList(harness.db, userId);
+			const page = await loadQueueList(harness.db, TEST_ENV, userId);
 			expect(page.targets).toHaveLength(QUEUE_LIST_LIMIT);
 			expect(page.targets.every((t) => t.draft?.baseBody.startsWith('post '))).toBe(true);
 			// D1 refuses a statement with more than 100 bound parameters; the

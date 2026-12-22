@@ -37,6 +37,19 @@ describe('envFromPlatform', () => {
 		expect(env.FACEBOOK_LOGIN_CONFIG_ID).toBe('fb-login-config-7');
 	});
 
+	it('passes the LinkedIn org-app credential pair through from the binding', async () => {
+		const env = await envFromPlatform({
+			APP_URL: 'https://cogsend.example',
+			APP_ENCRYPTION_KEY: TEST_ENV.APP_ENCRYPTION_KEY,
+			AUTH_SECRET: TEST_ENV.AUTH_SECRET,
+			LINKEDIN_PAGE_CLIENT_ID: 'li-org-client-7',
+			LINKEDIN_PAGE_CLIENT_SECRET: 'li-org-secret-7'
+		});
+
+		expect(env.LINKEDIN_PAGE_CLIENT_ID).toBe('li-org-client-7');
+		expect(env.LINKEDIN_PAGE_CLIENT_SECRET).toBe('li-org-secret-7');
+	});
+
 	it('falls back to the process environment for anything the binding omits', async () => {
 		vi.stubEnv('SCHEDULER_SECRET', 'from-process-env-at-least-32-chars');
 		const env = await envFromPlatform({

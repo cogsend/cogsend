@@ -11,6 +11,8 @@ import {
 import { platformName } from '#lib/domain/platforms.js';
 import { parseTimeZone } from '#lib/domain/time-zone.js';
 import { batchQueries, type AppDb } from './db/client';
+import type { AppEnv } from './env';
+import { resolveConnectionAvatars, type BackgroundTask } from './connection-list';
 import { connections, drafts, publishTargets } from './db/schema';
 
 function num(value: unknown): number {
@@ -65,9 +67,11 @@ export const SERIES_BUCKETS_PER_STATEMENT = 7;
  */
 export async function loadInsights(
 	db: AppDb,
+	env: AppEnv,
 	userId: string,
 	daysRaw: string | null,
-	timeZone: string | null | undefined
+	timeZone: string | null | undefined,
+	opts: { schedule?: BackgroundTask } = {}
 ) {
 	const days = parseInsightRange(daysRaw);
 	const span = rangeSpanDays(days);
@@ -101,7 +105,7 @@ export async function loadInsights(
 		);
 	}
 
-	const [connRows, scheduledRows, accountRows, failureRows, ...seriesResultSets] =
+	const [rawConnRows, scheduledRows, accountRows, failureRows, ...seriesResultSets] =
 		(await batchQueries(db, [
 			db
 				.select({
@@ -173,6 +177,9 @@ export async function loadInsights(
 			{ connectionId: string; errorMessage: string | null; n: unknown }[],
 			...Record<string, unknown>[]
 		];
+
+	// Resolve any stored LinkedIn logo URNs before the rows reach the client.
+	const connRows = await resolveConnectionAvatars(db, env, rawConnRows, opts);
 
 	const platformByConnection = new Map(connRows.map((c) => [c.id, c.platform]));
 	const statsByConnection = new Map(accountRows.map((row) => [row.connectionId, row]));

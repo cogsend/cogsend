@@ -119,6 +119,76 @@ describe('linkedin oauth callback', () => {
 		expect(out.location).toContain('/accounts');
 		expect(out.location).toContain('oauth_expired');
 	});
+
+	// A company-page connection is a different account on the same platform, so
+	// a member connect must not revive — let alone overwrite — one, even when the
+	// handles collide, which is exactly when an unguarded match would take it over.
+	it('never revives a company-page row when a member connects', async () => {
+		const pageUserId = newId();
+		await db.insert(users).values({
+			id: pageUserId,
+			email: 'li-page@localhost',
+			passwordHash: 'x',
+			timezone: 'UTC',
+			createdAt: new Date(),
+			updatedAt: new Date()
+		});
+		const orgId = newId();
+		await db.insert(connections).values({
+			id: orgId,
+			userId: pageUserId,
+			platform: 'linkedin',
+			displayName: 'Page One',
+			handle: 'li@example.com',
+			avatarUrl: null,
+			instanceUrl: null,
+			credentialsEncrypted: await encryptSecret('org-creds', TEST_ENV.APP_ENCRYPTION_KEY),
+			metaJson: JSON.stringify({
+				organizationUrn: 'urn:li:organization:111',
+				organizationId: '111',
+				maxCharacters: 3000
+			}),
+			status: 'active',
+			createdAt: new Date(),
+			updatedAt: new Date()
+		});
+		const pendingId = newId();
+		await db.insert(oauthPending).values({
+			id: pendingId,
+			userId: pageUserId,
+			instanceUrl: 'linkedin',
+			clientId: 'test-client',
+			clientSecretEnc: await encryptSecret('test-secret', TEST_ENV.APP_ENCRYPTION_KEY),
+			expiresAt: new Date(Date.now() + 10 * 60_000),
+			createdAt: new Date()
+		});
+		const state = await bindOAuthState({
+			secret: TEST_ENV.AUTH_SECRET!,
+			pendingId,
+			sessionId: 'sess-page'
+		});
+		vi.stubGlobal('fetch', linkedinFetch());
+		const url = new URL(
+			`http://localhost/api/connections/linkedin/callback?code=CODE&state=${encodeURIComponent(state)}`
+		);
+		const out = await redirected(() =>
+			linkedinCallback({
+				url,
+				locals: { db, env: TEST_ENV },
+				cookies: { get: () => 'sess-page' }
+			} as never)
+		);
+		expect(out.location).toContain('connected=linkedin');
+		const rows = await db.select().from(connections).where(eq(connections.userId, pageUserId));
+		// The company-page row survived untouched; the member gained its own row.
+		expect(rows).toHaveLength(2);
+		const org = rows.find((r) => r.id === orgId);
+		expect(org).toBeDefined();
+		expect(JSON.parse(org!.metaJson ?? '{}').organizationUrn).toBe('urn:li:organization:111');
+		expect(org!.displayName).toBe('Page One');
+		const member = rows.find((r) => r.id !== orgId);
+		expect(JSON.parse(member!.metaJson ?? '{}').personUrn).toBe('urn:li:person:li-sub-1');
+	});
 });
 
 describe('instagram oauth callback', () => {

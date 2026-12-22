@@ -45,6 +45,10 @@ APP_ENCRYPTION_KEY=
 # or deploy; once uploaded with `npm run secrets:put`, a value set here wins.
 # LINKEDIN_CLIENT_ID=
 # LINKEDIN_CLIENT_SECRET=
+# LinkedIn Page posting runs on a second app whose only product is the
+# Community Management API; this optional pair belongs to that app.
+# LINKEDIN_PAGE_CLIENT_ID=
+# LINKEDIN_PAGE_CLIENT_SECRET=
 # THREADS_APP_ID=
 # THREADS_APP_SECRET=
 # INSTAGRAM_APP_ID=

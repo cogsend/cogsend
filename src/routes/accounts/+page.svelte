@@ -14,7 +14,7 @@
 		callbackUri,
 		emptyStateSentence,
 		isOAuthPlatform,
-		missingSecrets,
+		linkedinTabConfigured,
 		needsSetup,
 		platformSecretNames,
 		secretsPutCommandFor,
@@ -46,6 +46,7 @@
 			xSubscription?: string;
 			longPosts?: boolean;
 			compactLinks?: boolean;
+			organizationUrn?: string;
 		} | null;
 	};
 	type ZernioAccount = {
@@ -105,6 +106,11 @@
 	// client id that is already uploaded.
 	// svelte-ignore state_referenced_locally
 	let secretPresence = $state<Record<string, boolean>>(data.secrets ?? {});
+	// Per-secret presence in the Worker secrets specifically, so the dialog can
+	// warn when a pair saved in the form is shadowed by env values that keep
+	// winning.
+	// svelte-ignore state_referenced_locally
+	let envSecretPresence = $state<Record<string, boolean>>(data.envSecrets ?? {});
 	// Where each platform's app credentials come from: Worker secrets, or the
 	// form in the setup panel. Only the form's own can be changed from here.
 	// svelte-ignore state_referenced_locally
@@ -129,9 +135,35 @@
 			x: null
 		}
 	);
+	// Whether each pair is complete in the dialog-stored blob, whichever source
+	// wins: the Page tab shows its own stored state and Remove from this, not
+	// from the member-based winner.
+	// svelte-ignore state_referenced_locally
+	let storedPairs = $state<Record<OAuthPlatformId, { required: boolean; optional: boolean }>>(
+		data.storedPairs
+	);
 	let appForm = $state<Record<string, string>>({});
 	let appFormBusy = $state(false);
 	let appFormError = $state<string | null>(null);
+	// Set after a save lands while Worker secrets cover the same names: the
+	// values are stored but never resolved, and the dialog says so instead of
+	// connecting with the env pair unnoticed.
+	let appFormWarning = $state<string | null>(null);
+	// Which LinkedIn app the open setup panel collects credentials for: the
+	// active tab carries it, the profile tab the member app, the Page tab the
+	// second app. Other platforms ignore it.
+	let setupTab = $state<'profile' | 'page'>('profile');
+	// Whether the credentials step (step 2) stands open. Svelte re-asserts a
+	// bound open attribute on every re-render, so binding it to stored state
+	// snapped the step shut whenever the LinkedIn tabs switched — the popup
+	// jumping the owner reported. This state tracks the panel's own toggles
+	// instead, so a re-render writes back the value the user left it at.
+	let step2Open = $state(false);
+	// The Worker-secrets step (step 3) keeps its open state the same way as step
+	// 2, and shares it across the LinkedIn tabs: its visibility can differ per
+	// tab (a tab whose pair is already set has nothing to put), so an unsynced
+	// open state would resize the dialog when the tabs switch.
+	let step3Open = $state(false);
 	let handle = $state('');
 	let appPassword = $state('');
 	let telegramBotToken = $state('');
@@ -164,7 +196,7 @@
 	let disconnectBusy = $state(false);
 	let showConnectDialog = $state(false);
 	let modalForm = $state<
-		'none' | 'bluesky' | 'mastodon' | 'telegram' | 'zernio' | 'facebook_pages'
+		'none' | 'bluesky' | 'mastodon' | 'telegram' | 'zernio' | 'facebook_pages' | 'linkedin_orgs'
 	>('none');
 	type FacebookPageChoice = {
 		id: string;
@@ -175,6 +207,15 @@
 	let fbPickPendingId = $state<string | null>(null);
 	let fbPages = $state<FacebookPageChoice[]>([]);
 	let fbSelectedPageIds = $state<string[]>([]);
+	type LinkedinOrgChoice = {
+		id: string;
+		name: string;
+		vanityName: string | null;
+		avatarUrl: string | null;
+	};
+	let liPickPendingId = $state<string | null>(null);
+	let liOrgs = $state<LinkedinOrgChoice[]>([]);
+	let liSelectedOrgIds = $state<string[]>([]);
 	// Set when the picked platform has no credentials on this deployment: the
 	// dialog shows its setup steps instead of a request that can only fail.
 	let setupPanel = $state<OAuthPlatformId | null>(null);
@@ -227,7 +268,7 @@
 		{
 			id: 'linkedin',
 			name: 'LinkedIn',
-			description: 'Connect your personal or company page',
+			description: 'Connect your profile or a LinkedIn Page',
 			form: null
 		},
 		{
@@ -365,7 +406,7 @@
 				// route answers with a code, so this opens the setup steps instead
 				// of a red banner naming environment variables.
 				if (payload.code === 'platform_not_configured' && isOAuthPlatform(platform)) {
-					showSetupPanel(platform);
+					showSetupPanel(platform, body.target === 'organization' ? 'page' : 'profile');
 					loading = false;
 					return;
 				}
@@ -478,6 +519,13 @@
 			modalForm = found.form;
 			return;
 		}
+		// The LinkedIn dialog is a two-tab hub (profile and Page), so its tile
+		// opens the dialog even when the member pair is configured; every other
+		// platform connects straight away once it has credentials.
+		if (id === 'linkedin') {
+			showSetupPanel('linkedin');
+			return;
+		}
 		// A platform this deployment has no credentials for cannot be connected,
 		// so say what it needs instead of requesting an authorize URL.
 		if (needsSetup(id, configured)) {
@@ -495,25 +543,66 @@
 		showConnectDialog = true;
 	}
 
-	function showSetupPanel(platform: OAuthPlatformId) {
+	function showSetupPanel(platform: OAuthPlatformId, tab: 'profile' | 'page' = 'profile') {
 		clearErrors();
 		appForm = {};
 		appFormError = null;
+		appFormWarning = null;
+		setupTab = tab;
+		// Step 2 holds the tab's form and, once a pair is set, that tab's
+		// Connect button — and the tabs themselves live inside it. A panel
+		// with any pair set opens on the expanded step, so the ready tab is
+		// reachable without unfolding the step first.
+		step2Open =
+			credentialSources[platform] === 'app' ||
+			(platform === 'linkedin' &&
+				(linkedinTabConfigured('profile', secretPresence) ||
+					linkedinTabConfigured('page', secretPresence)));
+		step3Open = false;
 		modalForm = 'none';
 		setupPanel = platform;
 		showConnectDialog = true;
+	}
+
+	function switchSetupTab(tab: 'profile' | 'page') {
+		setupTab = tab;
+		appFormError = null;
+		appFormWarning = null;
+		// Step 3 lists the selected tab's missing names, so a tab whose pair is
+		// already set shows nothing there. Collapsing an open step 3 when the
+		// switch lands on such a tab keeps the shown step and the reserved area
+		// at the same height — the dialog must not resize on a tab switch.
+		const names =
+			tab === 'page'
+				? (PLATFORM_SETUP.linkedin.optionalSecrets ?? [])
+				: PLATFORM_SETUP.linkedin.secrets;
+		if (!names.some((name) => !secretPresence[name])) step3Open = false;
+	}
+
+	// Arrow keys move between the two tabs and focus the new one, as the
+	// settings tablist does.
+	function linkedinTabKey(event: KeyboardEvent) {
+		const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+		if (!step) return;
+		event.preventDefault();
+		switchSetupTab(setupTab === 'profile' ? 'page' : 'profile');
+		document.getElementById(`linkedin-tab-${setupTab}`)?.focus();
 	}
 
 	/** The presence map and sources the platform-apps route answers with. */
 	function applyCredentialStatus(payload: {
 		configured?: typeof configured;
 		secrets?: Record<string, boolean>;
+		envSecrets?: Record<string, boolean>;
 		sources?: typeof credentialSources;
+		storedPairs?: typeof storedPairs;
 		savedClientIds?: typeof savedClientIds;
 	}) {
 		if (payload.configured) configured = payload.configured;
 		if (payload.secrets) secretPresence = payload.secrets;
+		if (payload.envSecrets) envSecretPresence = payload.envSecrets;
 		if (payload.sources) credentialSources = payload.sources;
+		if (payload.storedPairs) storedPairs = payload.storedPairs;
 		if (payload.savedClientIds) savedClientIds = payload.savedClientIds;
 	}
 
@@ -521,9 +610,18 @@
 		e.preventDefault();
 		appFormBusy = true;
 		appFormError = null;
+		appFormWarning = null;
 		try {
+			// The LinkedIn form collects the open tab's pair; other platforms
+			// collect every name they read.
+			const tabNames =
+				platform === 'linkedin'
+					? setupTab === 'page'
+						? (PLATFORM_SETUP.linkedin.optionalSecrets ?? [])
+						: PLATFORM_SETUP.linkedin.secrets
+					: platformSecretNames(platform);
 			const values: Record<string, string> = {};
-			for (const name of platformSecretNames(platform)) {
+			for (const name of tabNames) {
 				const value = (appForm[name] ?? '').trim();
 				if (value) values[name] = value;
 			}
@@ -536,8 +634,28 @@
 			if (!res.ok) throw new Error(payload.error || 'Could not save the credentials');
 			appForm = {};
 			applyCredentialStatus(payload);
+			// A pair saved while the full set sits in Worker secrets is stored
+			// but never resolved: every resolution path needs the whole set
+			// from env before it falls back to the stored blob. Stay on the tab
+			// with the warning rather than connecting with the env pair
+			// unnoticed. A partial env set does not shadow, so the saved pair
+			// resolves and connecting proceeds.
+			const shadowed = tabNames.every((name) => envSecretPresence[name]);
+			if (shadowed) {
+				appFormWarning = `Worker secrets already cover ${tabNames.join(' and ')} and keep winning, so the values you entered are stored but not used. Remove the Worker secrets to use them.`;
+				return;
+			}
+			// Connect as the tab that saved: the Page tab connects the second
+			// app, every other save connects as the member pair.
+			const present = (payload.secrets ?? {}) as Record<string, boolean>;
+			const requiredPresent = tabNames.every((name) => present[name]);
 			setupPanel = null;
-			await connectOAuth(platform, {});
+			if (requiredPresent) {
+				await connectOAuth(
+					platform,
+					platform === 'linkedin' && setupTab === 'page' ? { target: 'organization' } : {}
+				);
+			}
 		} catch (e) {
 			appFormError = humanizeError(e instanceof Error ? e.message : 'Failed');
 		} finally {
@@ -549,7 +667,21 @@
 		appFormBusy = true;
 		appFormError = null;
 		try {
-			const res = await fetch(`/api/settings/platform-apps/${platform}`, { method: 'DELETE' });
+			// LinkedIn keeps both app pairs in one stored blob, so Remove names
+			// the open tab's pair and leaves the other pair stored. Other
+			// platforms have a single set and remove the whole row.
+			const names =
+				platform === 'linkedin'
+					? setupTab === 'page'
+						? (PLATFORM_SETUP.linkedin.optionalSecrets ?? [])
+						: PLATFORM_SETUP.linkedin.secrets
+					: undefined;
+			const res = await fetch(`/api/settings/platform-apps/${platform}`, {
+				method: 'DELETE',
+				...(names
+					? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) }
+					: {})
+			});
 			const payload = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(payload.error || 'Could not remove the credentials');
 			applyCredentialStatus(payload);
@@ -654,6 +786,20 @@
 			}
 			void connectOAuth('mastodon', { instanceUrl: account.instanceUrl });
 			return;
+		}
+		if (account.platform === 'linkedin') {
+			// A Page row reconnects through the org flow, which needs the Page
+			// app's pair — the member pair can be absent or expired while the
+			// Page one is set, and posting to the page must not start the
+			// member flow or check the member pair.
+			if (account.metaJson?.organizationUrn) {
+				if (!linkedinTabConfigured('page', secretPresence)) {
+					showSetupPanel('linkedin', 'page');
+					return;
+				}
+				void connectOAuth('linkedin', { target: 'organization' });
+				return;
+			}
 		}
 		if (
 			account.platform === 'linkedin' ||
@@ -791,11 +937,88 @@
 		}
 	}
 
+	async function openLinkedinOrgPicker(pendingId: string) {
+		loading = true;
+		err = null;
+		try {
+			const res = await fetch(
+				`/api/connections/linkedin/organizations?pending=${encodeURIComponent(pendingId)}`
+			);
+			const payload = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				err = humanizeError(payload.error || 'Could not load your LinkedIn Pages');
+				return;
+			}
+			const list = Array.isArray(payload.organizations)
+				? (payload.organizations as LinkedinOrgChoice[])
+				: [];
+			if (!list.length) {
+				err = 'No LinkedIn Pages available to connect';
+				return;
+			}
+			liPickPendingId = pendingId;
+			liOrgs = list;
+			liSelectedOrgIds = list.map((o) => o.id);
+			openConnectDialog();
+			modalForm = 'linkedin_orgs';
+		} catch {
+			err = 'Could not load your LinkedIn Pages — try connecting again';
+		} finally {
+			loading = false;
+		}
+	}
+
+	function toggleLiOrg(id: string) {
+		if (liSelectedOrgIds.includes(id)) {
+			liSelectedOrgIds = liSelectedOrgIds.filter((x) => x !== id);
+		} else {
+			liSelectedOrgIds = [...liSelectedOrgIds, id];
+		}
+	}
+
+	async function confirmLinkedinOrgs(e: Event) {
+		e.preventDefault();
+		if (!liPickPendingId || !liSelectedOrgIds.length) return;
+		loading = true;
+		dialogErr = null;
+		try {
+			const res = await fetch('/api/connections/linkedin/organizations', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ pendingId: liPickPendingId, organizationIds: liSelectedOrgIds })
+			});
+			const payload = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				dialogErr = humanizeError(payload.error || 'Could not connect selected LinkedIn Pages');
+				return;
+			}
+			const count = Number(payload.connected ?? liSelectedOrgIds.length);
+			liPickPendingId = null;
+			liOrgs = [];
+			liSelectedOrgIds = [];
+			closeConnectDialog();
+			msg = count === 1 ? 'Connected LinkedIn Page' : `Connected ${count} LinkedIn Pages`;
+			await load();
+		} catch {
+			dialogErr = 'Could not connect selected LinkedIn Pages — try again';
+		} finally {
+			loading = false;
+		}
+	}
+
+	// Posting to LinkedIn Pages runs on the org app's pair alone: the Page tab
+	// stays reachable while the member pair is missing, because the server
+	// resolves the two pairs independently.
+	function orgPairReady() {
+		return linkedinTabConfigured('page', secretPresence);
+	}
+
 	onMount(() => {
 		const params = page.url.searchParams;
 		const connected = params.get('connected');
 		const failure = params.get('error');
 		const fbPick = params.get('fb_pick');
+		const liPick = params.get('li_pick');
 		if (connected) msg = `Connected ${platformName(connected)}`;
 		// The server checked the message: one a callback signed, or fixed copy.
 		if (failure) err = humanizeError(data.connectError ?? 'Could not connect that account');
@@ -803,13 +1026,16 @@
 		// is a full page load, so a stale `?error=` used to be replayed on every
 		// reload — an old failure sitting above a connection that has since
 		// succeeded, which reads as "still broken" and cannot be dismissed.
-		if (connected || failure || fbPick) {
+		if (connected || failure || fbPick || liPick) {
 			const url = new URL(page.url.href);
 			url.search = '';
 			history.replaceState(history.state, '', url);
 		}
 		if (fbPick) {
 			void openFacebookPagePicker(fbPick);
+		}
+		if (liPick) {
+			void openLinkedinOrgPicker(liPick);
 		}
 	});
 </script>
@@ -925,6 +1151,7 @@
 					accountLabel(account.displayName, account.handle, account.instanceUrl) ||
 					platformName(account.platform)}
 				<div
+					data-testid={`account-${account.id}`}
 					class="flex items-start gap-4 p-4 transition-colors hover:bg-stone-50/50 sm:px-6 {index !==
 					connections.length - 1
 						? 'border-b border-stone-100'
@@ -1134,40 +1361,81 @@
 				{#key setupPanel}
 					{@const setup = PLATFORM_SETUP[setupPanel]}
 					{@const secretNames = platformSecretNames(setupPanel)}
-					{@const missing = missingSecrets(setupPanel, secretPresence)}
-					{@const alreadySet = secretNames.filter((name) => secretPresence[name])}
+					{@const tabSecrets =
+						setupPanel === 'linkedin'
+							? setupTab === 'page'
+								? (setup.optionalSecrets ?? [])
+								: setup.secrets
+							: secretNames}
+					{@const missing = tabSecrets.filter((name) => !secretPresence[name])}
+					{@const tabPairReady =
+						setupPanel === 'linkedin' && linkedinTabConfigured(setupTab, secretPresence)}
+					{@const alreadySet = tabSecrets.filter((name) => secretPresence[name])}
+					{@const linkedinAnyMissing =
+						setup.secrets.some((name) => !secretPresence[name]) ||
+						(setup.optionalSecrets ?? []).some((name) => !secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
+					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
 					{@const savedHere = credentialSources[setupPanel] === 'app'}
+					{@const pagePairStored = storedPairs[setupPanel]?.optional === true}
+					{@const showRemove =
+						setupPanel === 'linkedin' && setupTab === 'page' ? pagePairStored : savedHere}
 					{@const agentPrompt = buildAgentPrompt(
 						setupPanel,
 						appUrl || page.url.origin,
-						page.data.appName ?? 'CogSend'
+						page.data.appName ?? 'CogSend',
+						setupTab === 'page' ? 'organization' : 'member'
 					)}
-					<div class="space-y-4" data-testid="platform-setup-panel">
-						<button
-							type="button"
-							onclick={backToPlatforms}
-							class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
-							>← All platforms</button
-						>
-						<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
-							{savedHere
-								? `${platformName(setupPanel)} app credentials`
-								: `${platformName(setupPanel)} isn't enabled yet`}
-						</h3>
-						<p class="text-xs font-medium text-stone-500">
-							{#if savedHere}
-								Saved on this instance{savedClientIds[setupPanel]
-									? ` (client ID ending ${savedClientIds[setupPanel]})`
-									: ''}. Enter new ones to replace them, or remove them.
-							{:else}
-								{platformName(setupPanel)} needs an app of your own. Create it, then enter its credentials
-								here.
-							{/if}
-						</p>
+					{#snippet setupContent(panel: OAuthPlatformId)}
+						<div class={panel === 'linkedin' ? 'min-h-[4.75rem]' : undefined}>
+							<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
+								{#if panel === 'linkedin'}
+									{setupTab === 'page'
+										? orgPairReady()
+											? 'LinkedIn Page app credentials'
+											: "LinkedIn Page isn't enabled yet"
+										: configured[panel]
+											? 'LinkedIn app credentials'
+											: "LinkedIn isn't enabled yet"}
+								{:else}
+									{savedHere
+										? `${platformName(panel)} app credentials`
+										: `${platformName(panel)} isn't enabled yet`}
+								{/if}
+							</h3>
+							<p class="mt-4 text-xs font-medium text-stone-500">
+								{#if panel === 'linkedin' && setupTab === 'page'}
+									{#if tabSecrets.every((name) => envSecretPresence[name])}
+										Set with Worker secrets on this instance. Remove them there to use credentials
+										entered here.
+									{:else if pagePairStored}
+										Saved on this instance. Enter new ones to replace them, or remove them.
+									{:else if orgPairReady()}
+										One credential comes from Worker secrets and one is saved here. Enter both in
+										one place so one source wins.
+									{:else}
+										LinkedIn Page needs an app of your own. Create it, then enter its credentials
+										here.
+									{/if}
+								{:else if credentialSources[panel] === 'env'}
+									Set with Worker secrets on this instance. Remove them there to use credentials
+									entered here.
+								{:else if savedHere}
+									Saved on this instance{savedClientIds[panel]
+										? ` (client ID ending ${savedClientIds[panel]})`
+										: ''}. Enter new ones to replace them, or remove them.
+								{:else if configured[panel]}
+									One credential comes from Worker secrets and one is saved here. Enter both in one
+									place so one source wins.
+								{:else}
+									{platformName(panel)} needs an app of your own. Create it, then enter its credentials
+									here.
+								{/if}
+							</p>
+						</div>
 						{#if buttonInstall && !savedHere}
-							{@render zernioCallout(setupPanel)}
+							{@render zernioCallout(panel)}
 						{/if}
 						<div
 							class="divide-y divide-stone-200/80 overflow-hidden rounded-xl border border-stone-200/80"
@@ -1205,6 +1473,29 @@
 										>
 										<CopyButton value={redirectUri} ariaLabel="Copy the redirect URI" />
 									</div>
+									{#if setup.extraRequirement}
+										<p>{setup.extraRequirement}</p>
+									{/if}
+									{#if setup.additionalCallbacks?.length}
+										<p class="pt-1">
+											Register this redirect URI in
+											{setup.additionalCallbacks[0].redirectField}:
+										</p>
+										{#each setup.additionalCallbacks as cb (cb.path)}
+											<div
+												class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
+											>
+												<code
+													class="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] whitespace-nowrap text-stone-900 select-all"
+													data-testid="setup-callback-uri-extra">{origin}{cb.path}</code
+												>
+												<CopyButton
+													value={`${origin}${cb.path}`}
+													ariaLabel={`Copy the redirect URI for ${cb.label}`}
+												/>
+											</div>
+										{/each}
+									{/if}
 									<p class="pt-1">
 										Or let a browser agent such as Claude in Chrome do it: copy this prompt and
 										paste it into the agent. It stops whenever a step needs you.
@@ -1213,13 +1504,17 @@
 										class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
 									>
 										<span class="min-w-0 flex-1 truncate text-[11px] font-bold text-stone-900"
-											>Agent prompt for {platformName(setupPanel)}</span
+											>Agent prompt for {platformName(panel)}</span
 										>
 										<CopyButton value={agentPrompt} ariaLabel="Copy the agent prompt" />
 									</div>
 								</div>
 							</details>
-							<details class="group" open={savedHere}>
+							<details
+								class="group"
+								open={step2Open}
+								ontoggle={(e) => (step2Open = e.currentTarget.open)}
+							>
 								<summary
 									data-testid="setup-step-2"
 									class="flex cursor-pointer list-none items-center gap-2.5 p-3 text-xs font-bold text-stone-900 hover:bg-stone-50 [&::-webkit-details-marker]:hidden"
@@ -1233,22 +1528,68 @@
 										class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
 									/>
 								</summary>
+								{#if panel === 'linkedin'}
+									<div
+										role="tablist"
+										aria-label="LinkedIn app"
+										class="mx-3 mb-3 grid grid-cols-2 gap-1 rounded-full bg-stone-100 p-1 sm:inline-grid"
+									>
+										<button
+											type="button"
+											role="tab"
+											id="linkedin-tab-profile"
+											aria-selected={setupTab === 'profile'}
+											aria-controls="linkedin-tabpanel"
+											tabindex={setupTab === 'profile' ? 0 : -1}
+											onclick={() => switchSetupTab('profile')}
+											onkeydown={linkedinTabKey}
+											class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
+											'profile'
+												? 'bg-white text-stone-900 shadow-sm'
+												: 'text-stone-500 hover:text-stone-900'}"
+											data-testid="linkedin-tab-profile">LinkedIn Profile</button
+										>
+										<button
+											type="button"
+											role="tab"
+											id="linkedin-tab-page"
+											aria-selected={setupTab === 'page'}
+											aria-controls="linkedin-tabpanel"
+											tabindex={setupTab === 'page' ? 0 : -1}
+											onclick={() => switchSetupTab('page')}
+											onkeydown={linkedinTabKey}
+											class="rounded-full px-1.5 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[12px] {setupTab ===
+											'page'
+												? 'bg-white text-stone-900 shadow-sm'
+												: 'text-stone-500 hover:text-stone-900'}"
+											data-testid="linkedin-tab-page">LinkedIn Page</button
+										>
+									</div>
+								{/if}
 								<form
 									class="space-y-2 px-3 pb-3"
 									data-testid="setup-app-form"
-									onsubmit={(e) => saveAppCredentials(setupPanel!, e)}
+									id={panel === 'linkedin' ? 'linkedin-tabpanel' : undefined}
+									role={panel === 'linkedin' ? 'tabpanel' : undefined}
+									aria-labelledby={panel === 'linkedin'
+										? setupTab === 'profile'
+											? 'linkedin-tab-profile'
+											: 'linkedin-tab-page'
+										: undefined}
+									onsubmit={(e) => saveAppCredentials(panel, e)}
 								>
-									{#each secretNames as secret (secret)}
+									{#each tabSecrets as secret (secret)}
 										{@const optional = setup.optionalSecrets?.includes(secret)}
+										{@const linkedin = panel === 'linkedin'}
 										<label class="block">
 											<span class="text-[11px] font-bold text-stone-600"
-												>{secretLabel(secret)}{optional ? ' (optional)' : ''}</span
+												>{secretLabel(secret)}{optional && !linkedin ? ' (optional)' : ''}</span
 											>
 											<input
 												type={secret.endsWith('_ID') ? 'text' : 'password'}
 												autocomplete="off"
 												spellcheck="false"
-												required={!optional}
+												required={linkedin || !optional}
 												bind:value={appForm[secret]}
 												class="mt-1 w-full rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2 font-mono text-xs text-stone-900 focus:border-stone-400 focus:bg-white focus:outline-none pointer-coarse:text-base"
 											/>
@@ -1260,18 +1601,40 @@
 									{#if appFormError}
 										<p class="text-xs font-bold text-red-600" role="alert">{appFormError}</p>
 									{/if}
+									{#if appFormWarning}
+										<p class="text-xs font-bold text-amber-700" role="alert">
+											{appFormWarning}
+										</p>
+									{/if}
 									<div class="flex items-center gap-3">
+										{#if tabPairReady}
+											<!-- The tab's pair is already set (Worker secrets or the
+											     stored blob), so connecting needs no typing: the connect
+											     route resolves the same pair the form would save over. -->
+											<button
+												type="button"
+												data-testid="setup-connect"
+												disabled={loading || appFormBusy}
+												onclick={() =>
+													void connectOAuth(
+														panel,
+														setupTab === 'page' ? { target: 'organization' } : {}
+													)}
+												class="rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800 disabled:opacity-50"
+												>Connect</button
+											>
+										{/if}
 										<button
 											type="submit"
 											disabled={appFormBusy}
 											class="rounded-full bg-stone-900 px-4 py-2 text-xs font-bold text-white hover:bg-stone-800 disabled:opacity-50"
 											>{appFormBusy ? 'Saving…' : 'Save and connect'}</button
 										>
-										{#if savedHere}
+										{#if showRemove}
 											<button
 												type="button"
 												disabled={appFormBusy}
-												onclick={() => removeAppCredentials(setupPanel!)}
+												onclick={() => removeAppCredentials(panel)}
 												class="text-xs font-bold text-stone-500 underline-offset-2 hover:text-red-700 hover:underline"
 												>Remove</button
 											>
@@ -1280,73 +1643,103 @@
 								</form>
 							</details>
 							<!-- Secrets need a checkout or the dashboard; a Deploy-button
-							     install has the form above, which needs neither. -->
-							{#if !buttonInstall}
-								<details class="group">
-									<summary
-										data-testid="setup-step-3"
-										class="flex cursor-pointer list-none items-center gap-2.5 p-3 text-xs font-bold text-stone-900 hover:bg-stone-50 [&::-webkit-details-marker]:hidden"
-									>
-										<span
-											class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[10px] text-white"
-											>3</span
+							     install has the form above, which needs neither. With every
+							     name already set there is nothing to put, and the command
+							     would render with an empty name list. LinkedIn keeps the
+							     area reserved while either tab has something to put: which
+							     tab it is changes with the selected tab, and a step that
+							     appears and disappears would resize the dialog on a tab
+							     switch. With neither tab missing anything there is no
+							     switch that can resize, so nothing renders. -->
+							{#if !buttonInstall && (missing.length || (panel === 'linkedin' && linkedinAnyMissing))}
+								<div class={panel === 'linkedin' ? 'min-h-[2.75rem]' : undefined}>
+									{#if missing.length}
+										<details
+											class="group"
+											open={step3Open}
+											ontoggle={(e) => (step3Open = e.currentTarget.open)}
 										>
-										Or set them as Worker secrets
-										<ChevronDown
-											class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
-										/>
-									</summary>
-									<div class="space-y-2 px-3 pb-3 text-xs font-medium text-stone-600">
-										<p>
-											Put {#each missing as secret, index (secret)}{index > 0 ? ' and ' : ''}<code
-													class="font-mono text-[11px] text-stone-900">{secret}</code
-												>{/each} in
-											<code class="font-mono text-[11px] text-stone-900">.dev.vars</code> — uncomment
-											the line if it is already there, otherwise add it — then run
-										</p>
-										{#if alreadySet.length}
-											<p>
-												Already set on the Worker:
-												{#each alreadySet as secret, index (secret)}{index > 0 ? ', ' : ''}<code
-														class="font-mono text-[11px] text-stone-900">{secret}</code
-													>{/each}.
-											</p>
-										{/if}
-										<div
-											class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
-										>
-											<code
-												class="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] whitespace-nowrap text-stone-900 select-all"
-												data-testid="setup-command">{command}</code
+											<summary
+												data-testid="setup-step-3"
+												class="flex cursor-pointer list-none items-center gap-2.5 p-3 text-xs font-bold text-stone-900 hover:bg-stone-50 [&::-webkit-details-marker]:hidden"
 											>
-											<CopyButton value={command} ariaLabel="Copy the secrets command" />
-										</div>
-										<p class="text-[11px] text-stone-500">
-											No checkout on this machine? Add them in the Cloudflare dashboard instead:
-											Workers → your Worker → Settings → Variables and Secrets, then press Deploy.
-										</p>
-										<p class="text-[11px] text-stone-500">
-											Then reload this page: secrets go live as soon as the command finishes, with
-											no redeploy step. Worker secrets take precedence over credentials entered
-											above.
-										</p>
-									</div>
-								</details>
+												<span
+													class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[10px] text-white"
+													>3</span
+												>
+												Or set them as Worker secrets
+												<ChevronDown
+													class="ml-auto h-4 w-4 shrink-0 text-stone-400 transition-transform group-open:rotate-180"
+												/>
+											</summary>
+											<div
+												class={panel === 'linkedin'
+													? 'min-h-[13.5rem] space-y-2 px-3 pb-3 text-xs font-medium text-stone-600'
+													: 'space-y-2 px-3 pb-3 text-xs font-medium text-stone-600'}
+											>
+												<p>
+													Put {#each missing as secret, index (secret)}{index > 0
+															? ' and '
+															: ''}<code class="font-mono text-[11px] text-stone-900">{secret}</code
+														>{/each} in
+													<code class="font-mono text-[11px] text-stone-900">.dev.vars</code> — uncomment
+													the line if it is already there, otherwise add it — then run
+												</p>
+												{#if alreadySet.length}
+													<p>
+														Already set on the Worker:
+														{#each alreadySet as secret, index (secret)}{index > 0 ? ', ' : ''}<code
+																class="font-mono text-[11px] text-stone-900">{secret}</code
+															>{/each}.
+													</p>
+												{/if}
+												<div
+													class="flex items-center gap-1 rounded-xl border border-stone-200/80 bg-stone-50 py-1 pr-1 pl-3"
+												>
+													<code
+														class="min-w-0 flex-1 overflow-x-auto font-mono text-[11px] whitespace-nowrap text-stone-900 select-all"
+														data-testid="setup-command">{command}</code
+													>
+													<CopyButton value={command} ariaLabel="Copy the secrets command" />
+												</div>
+												<p class="text-[11px] text-stone-500">
+													No checkout on this machine? Add them in the Cloudflare dashboard instead:
+													Workers → your Worker → Settings → Variables and Secrets, then press
+													Deploy.
+												</p>
+												<p class="text-[11px] text-stone-500">
+													Then reload this page: secrets go live as soon as the command finishes,
+													with no redeploy step. Worker secrets take precedence over credentials
+													entered above.
+												</p>
+											</div>
+										</details>
+									{/if}
+								</div>
 							{/if}
 						</div>
 						{#if setup.note}
 							<p class="text-xs font-medium text-stone-500">{setup.note}</p>
 						{/if}
 						<a
-							href={setupGuideUrl(setupPanel)}
+							href={setupGuideUrl(panel)}
 							target="_blank"
 							rel="noreferrer"
 							class="inline-block text-[13px] font-bold text-stone-900 underline"
-							>Full {platformName(setupPanel)} steps</a
+							>Full {platformName(panel)} steps</a
 						>
 						{#if !buttonInstall || savedHere}
-							{@render zernioCallout(setupPanel)}
+							{@render zernioCallout(panel)}
 						{/if}
+					{/snippet}
+					<div class="space-y-4" data-testid="platform-setup-panel">
+						<button
+							type="button"
+							onclick={backToPlatforms}
+							class="text-[13px] font-bold text-stone-500 hover:text-stone-900"
+							>← All platforms</button
+						>
+						{@render setupContent(setupPanel)}
 					</div>
 				{/key}
 			{:else if modalForm === 'none'}
@@ -1717,6 +2110,56 @@
 							: fbSelectedPageIds.length === 1
 								? 'Connect 1 Page'
 								: `Connect ${fbSelectedPageIds.length} Pages`}
+					</button>
+				</form>
+			{:else if modalForm === 'linkedin_orgs'}
+				<form onsubmit={confirmLinkedinOrgs} class="space-y-3" data-testid="linkedin-org-picker">
+					<h3 class="text-[17px] font-extrabold tracking-tight text-stone-900">
+						Choose your LinkedIn Pages
+					</h3>
+					<p class="text-xs font-medium text-stone-500">
+						Pick which of your LinkedIn Pages CogSend should post to.
+					</p>
+					<div class="max-h-64 space-y-1.5 overflow-y-auto">
+						{#each liOrgs as o (o.id)}
+							<label
+								class="flex cursor-pointer items-center gap-3 rounded-xl border border-stone-200/80 bg-stone-50 px-3 py-2 text-left transition-colors hover:bg-stone-100"
+							>
+								<input
+									type="checkbox"
+									checked={liSelectedOrgIds.includes(o.id)}
+									onchange={() => toggleLiOrg(o.id)}
+									class="h-4 w-4 rounded border-stone-300 text-stone-900 focus:ring-stone-400"
+								/>
+								<AccountAvatar
+									platform="linkedin"
+									displayName={o.name}
+									handle={o.vanityName ?? o.name}
+									avatarUrl={o.avatarUrl}
+									size={32}
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="block truncate text-sm font-bold text-stone-900">{o.name}</span>
+									{#if o.vanityName}
+										<span class="block truncate text-xs text-stone-500">{o.vanityName}</span>
+									{/if}
+								</span>
+							</label>
+						{/each}
+					</div>
+					{#if dialogErr}
+						<p class="text-sm text-red-600" role="alert">{dialogErr}</p>
+					{/if}
+					<button
+						type="submit"
+						disabled={loading || liSelectedOrgIds.length === 0}
+						class="w-full rounded-full bg-stone-900 py-2.5 text-[13px] font-bold text-white transition-all hover:bg-stone-800 disabled:opacity-50"
+					>
+						{loading
+							? 'Connecting…'
+							: liSelectedOrgIds.length === 1
+								? 'Connect 1 LinkedIn Page'
+								: `Connect ${liSelectedOrgIds.length} LinkedIn Pages`}
 					</button>
 				</form>
 			{:else}

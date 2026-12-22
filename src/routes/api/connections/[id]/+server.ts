@@ -9,6 +9,7 @@ import { fail, handleError, ok } from '#lib/server/http.js';
 import { refreshDraftStatuses } from '#lib/server/publish.js';
 import { draftHasInFlightPublish } from '#lib/server/publish-plan.js';
 import { requireSession } from '#lib/server/require.js';
+import { resolveConnectionAvatars } from '#lib/server/connection-list.js';
 import { serializeConnection } from '#lib/server/serialize.js';
 
 export const DELETE: RequestHandler = async ({ params, locals }) => {
@@ -153,7 +154,13 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		}
 		const metaJson = JSON.stringify(meta);
 		await locals.db.update(connections).set({ metaJson, updatedAt: new Date() }).where(owned);
-		return ok({ connection: serializeConnection({ ...conn, metaJson }) });
+		const [display] = await resolveConnectionAvatars(
+			locals.db,
+			locals.env,
+			[{ ...conn, metaJson }],
+			{ schedule: locals.waitUntil }
+		);
+		return ok({ connection: serializeConnection(display) });
 	} catch (err) {
 		return handleError(err);
 	}

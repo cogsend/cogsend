@@ -120,6 +120,8 @@ export interface ConnectionMeta {
 	did?: string;
 	pdsHost?: string;
 	personUrn?: string;
+	/** LinkedIn company page: the organization URN a connection authors as. */
+	organizationUrn?: string;
 	threadsUserId?: string;
 	igUserId?: string;
 	/** Instagram: `Business` or `Media_Creator`, the only kinds that can post. */

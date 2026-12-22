@@ -7,7 +7,9 @@ export const GET: RequestHandler = async ({ locals }) => {
 	try {
 		const user = requireUser(locals.user);
 		requireScope(locals, 'read');
-		return ok(await listConnections(locals.db, locals.env, user.id));
+		return ok(
+			await listConnections(locals.db, locals.env, user.id, { schedule: locals.waitUntil })
+		);
 	} catch (err) {
 		return handleError(err);
 	}

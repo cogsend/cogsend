@@ -6,7 +6,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals.user);
 	try {
 		return {
-			insights: await loadInsights(locals.db, user.id, url.searchParams.get('days'), user.timezone)
+			insights: await loadInsights(
+				locals.db,
+				locals.env,
+				user.id,
+				url.searchParams.get('days'),
+				user.timezone,
+				{ schedule: locals.waitUntil }
+			)
 		};
 	} catch (err) {
 		console.error('[insights] load failed', err);

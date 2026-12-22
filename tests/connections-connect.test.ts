@@ -40,7 +40,9 @@ describe('connect routes', () => {
 		X_CLIENT_ID: 'x-client',
 		X_CLIENT_SECRET: 'x-secret',
 		LINKEDIN_CLIENT_ID: 'li-client',
-		LINKEDIN_CLIENT_SECRET: 'li-secret'
+		LINKEDIN_CLIENT_SECRET: 'li-secret',
+		LINKEDIN_PAGE_CLIENT_ID: 'li-org-client',
+		LINKEDIN_PAGE_CLIENT_SECRET: 'li-org-secret'
 	};
 
 	const locals = (overrides: Record<string, unknown> = {}) => ({

@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, ne, sql, type InferSelectModel, type SQL } from 'drizzle-orm';
 import { batchQueries, chunkIds, parseJson, type AppDb } from './db/client';
+import type { AppEnv } from './env';
 import { connections, draftMedia, drafts, publishTargets } from './db/schema';
+import { resolveConnectionAvatars, type BackgroundTask } from './connection-list';
 import { serializeMedia } from './serialize';
 
 export const DRAFTS_LIST_LIMIT = 200;
@@ -69,7 +71,11 @@ export function parseQueueCursor(raw: string | null | undefined): QueueCursor | 
 }
 
 export type ListPageOptions = { before?: ListCursor | null; q?: string | null };
-export type QueuePageOptions = { before?: QueueCursor | null; q?: string | null };
+export type QueuePageOptions = {
+	before?: QueueCursor | null;
+	q?: string | null;
+	schedule?: BackgroundTask;
+};
 
 export const cursorOf = (row: { updatedAt: Date; id: string }) =>
 	`${row.updatedAt.getTime()}:${row.id}`;
@@ -253,6 +259,7 @@ export async function loadDraftSummaries(
  */
 export async function loadQueueList(
 	db: AppDb,
+	env: AppEnv,
 	userId: string,
 	limit = QUEUE_LIST_LIMIT,
 	opts: QueuePageOptions = {}
@@ -330,7 +337,13 @@ export async function loadQueueList(
 			? `u:${last.scheduledFor?.getTime() ?? -1}:${last.updatedAt.getTime()}:${last.id}`
 			: cursorOf(last);
 	}
-	const connById = new Map(allConns.map((c) => [c.id, c]));
+	// Resolve any stored LinkedIn logo URNs before the rows reach the client.
+	const connById = new Map(
+		(await resolveConnectionAvatars(db, env, allConns, { schedule: opts.schedule })).map((c) => [
+			c.id,
+			c
+		])
+	);
 	const queuedDraftIds = [...new Set(targetRows.map((t) => t.draftId))];
 	// A post's accounts can fall on both sides of a page that ends among the
 	// waiting rows, and acting on "the whole post" from what is loaded would

@@ -11,6 +11,7 @@ import {
 	getProvider,
 	instagramVerify,
 	linkedinVerify,
+	linkedinVerifyOrganization,
 	ProviderError,
 	telegramVerifyBotAndChat,
 	threadsVerify,
@@ -156,17 +157,39 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 					}
 				}
 			}
-			const info = await linkedinVerify(checkCreds);
-			await locals.db
-				.update(connections)
-				.set({
-					status: 'active',
-					displayName: info.displayName || conn.displayName,
-					avatarUrl: info.avatarUrl || conn.avatarUrl,
-					handle: info.handle || conn.handle,
-					updatedAt: new Date()
-				})
-				.where(owned);
+			const meta = parseJson<Record<string, unknown>>(conn.metaJson, {});
+			if (typeof meta.organizationUrn === 'string' && typeof meta.organizationId === 'string') {
+				// A page connection proves itself through the page's own profile:
+				// its token carries no identity scopes for the member userinfo call.
+				const info = await linkedinVerifyOrganization(
+					checkCreds.accessToken ?? '',
+					meta.organizationId
+				);
+				await locals.db
+					.update(connections)
+					.set({
+						status: 'active',
+						displayName: info.name || conn.displayName,
+						handle: info.vanityName || conn.handle,
+						// Backfill: rows connected before the logo fix carry no
+						// avatar, and a soft-failed profile keeps the stored one.
+						avatarUrl: info.avatarUrn ?? conn.avatarUrl,
+						updatedAt: new Date()
+					})
+					.where(owned);
+			} else {
+				const info = await linkedinVerify(checkCreds);
+				await locals.db
+					.update(connections)
+					.set({
+						status: 'active',
+						displayName: info.displayName || conn.displayName,
+						avatarUrl: info.avatarUrl || conn.avatarUrl,
+						handle: info.handle || conn.handle,
+						updatedAt: new Date()
+					})
+					.where(owned);
+			}
 		} else if (conn.platform === 'threads') {
 			let checkCreds = creds;
 			const refresher = getProvider('threads').refreshIfNeeded;

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+	LINKEDIN_ORG_CALLBACK_PATH,
 	PLATFORM_SETUP,
 	PLATFORM_SECRET_NAMES,
 	SETUP_GUIDE_URL,
@@ -9,11 +10,11 @@ import {
 	emptyStateSentence,
 	isOAuthPlatform,
 	joinPlatformNames,
+	linkedinTabConfigured,
 	missingSecrets,
 	needsSetup,
 	platformConfigured,
 	platformSecretNames,
-	secretsPutCommand,
 	secretsPutCommandFor,
 	setupFor,
 	setupGuideUrl,
@@ -79,6 +80,14 @@ describe('platform setup data', () => {
 			expect(uri.startsWith('https://social.example/api/connections/')).toBe(true);
 			const path = new URL(uri).pathname;
 			expect(existsSync(`src/routes${path}/+server.ts`)).toBe(true);
+			// A second flow on its own app (LinkedIn company pages) needs its own
+			// registered URI: it must point at a real route, and — for LinkedIn —
+			// reuse the one constant the provider builds the org authorize URL
+			// from, so the URI the operator registers and the one requested match.
+			for (const cb of PLATFORM_SETUP[id].additionalCallbacks ?? []) {
+				expect(existsSync(`src/routes${cb.path}/+server.ts`)).toBe(true);
+				if (id === 'linkedin') expect(cb.path).toBe(LINKEDIN_ORG_CALLBACK_PATH);
+			}
 		}
 		// A trailing slash (or two) must not produce a doubled slash, because the
 		// provider compares the registered URI character by character.
@@ -131,6 +140,8 @@ describe('platform setup data', () => {
 		expect(PLATFORM_SECRET_NAMES).toEqual([
 			'LINKEDIN_CLIENT_ID',
 			'LINKEDIN_CLIENT_SECRET',
+			'LINKEDIN_PAGE_CLIENT_ID',
+			'LINKEDIN_PAGE_CLIENT_SECRET',
 			'THREADS_APP_ID',
 			'THREADS_APP_SECRET',
 			'INSTAGRAM_APP_ID',
@@ -150,11 +161,15 @@ describe('platform setup data', () => {
 		// The case that used to read "no credentials yet" while one credential
 		// was already uploaded: the command must name the missing half alone.
 		expect(missingSecrets('linkedin', { LINKEDIN_CLIENT_ID: true })).toEqual([
-			'LINKEDIN_CLIENT_SECRET'
+			'LINKEDIN_CLIENT_SECRET',
+			'LINKEDIN_PAGE_CLIENT_ID',
+			'LINKEDIN_PAGE_CLIENT_SECRET'
 		]);
 		expect(missingSecrets('linkedin', {})).toEqual([
 			'LINKEDIN_CLIENT_ID',
-			'LINKEDIN_CLIENT_SECRET'
+			'LINKEDIN_CLIENT_SECRET',
+			'LINKEDIN_PAGE_CLIENT_ID',
+			'LINKEDIN_PAGE_CLIENT_SECRET'
 		]);
 		// X's secret is optional, so its absence does not gate the platform, but
 		// it is still offered while nothing is set.
@@ -194,21 +209,57 @@ describe('platform setup data', () => {
 		expect(needsSetup('x', configured)).toBe(false);
 		expect(needsSetup('linkedin', configured)).toBe(true);
 	});
-	it('spells out one paste-ready command per platform', () => {
-		expect(secretsPutCommand('linkedin')).toBe(
-			'npm run secrets:put LINKEDIN_CLIENT_ID LINKEDIN_CLIENT_SECRET'
-		);
-		expect(secretsPutCommand('threads')).toBe(
-			'npm run secrets:put THREADS_APP_ID THREADS_APP_SECRET'
-		);
-		// X reads its secret when present, so the command offers it even though
-		// `secrets:put` skips a name with no local value.
-		expect(secretsPutCommand('x')).toBe('npm run secrets:put X_CLIENT_ID X_CLIENT_SECRET');
+	it('names the optional secrets each platform carries', () => {
 		expect(PLATFORM_SETUP.x.optionalSecrets).toEqual(['X_CLIENT_SECRET']);
 		expect(PLATFORM_SETUP.facebook.optionalSecrets).toEqual(['FACEBOOK_LOGIN_CONFIG_ID']);
-		// Nothing optional anywhere else: those secrets are required.
-		expect(PLATFORM_SETUP.linkedin.optionalSecrets).toBeUndefined();
+		expect(PLATFORM_SETUP.linkedin.optionalSecrets).toEqual([
+			'LINKEDIN_PAGE_CLIENT_ID',
+			'LINKEDIN_PAGE_CLIENT_SECRET'
+		]);
+		// Threads has nothing optional.
 		expect(PLATFORM_SETUP.threads.optionalSecrets).toBeUndefined();
+	});
+});
+
+describe('LinkedIn tab readiness', () => {
+	// The presence map does not track where a value came from: a pair counts
+	// whether it sits in Worker secrets or in the stored blob, because the
+	// connect route resolves either.
+	it('reads each tab against its own pair', () => {
+		expect(
+			linkedinTabConfigured('profile', {
+				LINKEDIN_CLIENT_ID: true,
+				LINKEDIN_CLIENT_SECRET: true
+			})
+		).toBe(true);
+		expect(
+			linkedinTabConfigured('page', {
+				LINKEDIN_PAGE_CLIENT_ID: true,
+				LINKEDIN_PAGE_CLIENT_SECRET: true
+			})
+		).toBe(true);
+	});
+	it('never lets one pair stand in for the other', () => {
+		// The reconnect case: a Page row whose instance only posts to company
+		// pages has the Page pair and no member pair, and the member pair alone
+		// must not make the Page tab look connectable.
+		expect(
+			linkedinTabConfigured('page', {
+				LINKEDIN_CLIENT_ID: true,
+				LINKEDIN_CLIENT_SECRET: true
+			})
+		).toBe(false);
+		expect(
+			linkedinTabConfigured('profile', {
+				LINKEDIN_PAGE_CLIENT_ID: true,
+				LINKEDIN_PAGE_CLIENT_SECRET: true
+			})
+		).toBe(false);
+	});
+	it('is false while a pair is half set or empty', () => {
+		expect(linkedinTabConfigured('profile', { LINKEDIN_CLIENT_ID: true })).toBe(false);
+		expect(linkedinTabConfigured('page', { LINKEDIN_PAGE_CLIENT_SECRET: true })).toBe(false);
+		expect(linkedinTabConfigured('page', {})).toBe(false);
 	});
 });
 
