@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { newId, type AppDb } from '#lib/server/db/client.js';
 import { appSettings, connections, users } from '#lib/server/db/schema.js';
 import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
@@ -266,6 +267,39 @@ describe('listConnections LinkedIn logo resolution', () => {
 			'https://media.licdn.com/dms/image/shared',
 			'https://media.licdn.com/dms/image/shared'
 		]);
+		expect(tasks).toHaveLength(1);
+	});
+
+	it('keeps the live resolution when the sibling blob cannot decrypt', async () => {
+		await seed();
+		// Same guard as the dead-token case, but the failure arrives through the
+		// undecryptable-blob path instead of a refused fetch: the row never
+		// reaches the Images call, yet its URN still lands in `failed`.
+		const urn = 'urn:li:digitalmediaAsset:Shared';
+		await addLinkedinRow(urn, 'live-tok');
+		const brokenId = await addLinkedinRow(urn, 'dead-tok');
+		await db
+			.update(connections)
+			.set({ credentialsEncrypted: 'not-json' })
+			.where(eq(connections.id, brokenId));
+		const fetchStub = vi.fn(async () =>
+			Response.json({
+				results: {
+					'urn:li:image:Shared': { downloadUrl: 'https://media.licdn.com/dms/image/shared' }
+				}
+			})
+		);
+		vi.stubGlobal('fetch', fetchStub);
+		const { tasks, schedule } = taskCollector();
+		await listConnections(db, TEST_ENV, userId, { schedule });
+		await Promise.all(tasks);
+		const after = await listConnections(db, TEST_ENV, userId, { schedule });
+		expect(after.connections.map((c) => c.avatarUrl)).toEqual([
+			'https://media.licdn.com/dms/image/shared',
+			'https://media.licdn.com/dms/image/shared'
+		]);
+		// Only the live row spends an Images call; the broken row never fetches.
+		expect(fetchStub).toHaveBeenCalledTimes(1);
 		expect(tasks).toHaveLength(1);
 	});
 
