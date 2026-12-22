@@ -136,7 +136,22 @@ test('an expired LinkedIn Page row reconnects through the org flow', async ({ pa
 		await saveCredentials(page, PAGE_PAIR);
 		seedExpiredOrgRow(connId, me.user.id);
 		await page.goto('/accounts');
-		await page.getByTestId(`account-${connId}`).getByRole('button', { name: 'Reconnect' }).click();
+		// A click that lands before Svelte hydrates is lost with no error; the
+		// POST is the effect here, so clickUntilVisible does not fit. Retry the
+		// click, checking after each one so a fired POST is never doubled.
+		const reconnect = page
+			.getByTestId(`account-${connId}`)
+			.getByRole('button', { name: 'Reconnect' });
+		let posted = false;
+		for (let attempt = 0; attempt < 5 && !posted; attempt++) {
+			await reconnect.click();
+			try {
+				await expect.poll(() => connectPosts.length, { timeout: 1500 }).toBe(1);
+				posted = true;
+			} catch {
+				// Nothing posted yet: the click may have landed too early.
+			}
+		}
 		await expect.poll(() => connectPosts.length).toBe(1);
 		expect(JSON.parse(connectPosts[0])).toEqual({ target: 'organization' });
 	} finally {
@@ -167,10 +182,15 @@ test('reconnecting a Page row checks the Page pair, not the member pair', async 
 		await saveCredentials(page, MEMBER_PAIR);
 		seedExpiredOrgRow(connId, me.user.id);
 		await page.goto('/accounts');
-		await page.getByTestId(`account-${connId}`).getByRole('button', { name: 'Reconnect' }).click();
-		// The setup panel opens on the Page tab, where the missing pair is
+		// The panel is the effect here, so the shared retry-click helper
+		// covers the click-before-hydration race e2e-env documents.
+		await clickUntilVisible(
+			page,
+			page.getByTestId(`account-${connId}`).getByRole('button', { name: 'Reconnect' }),
+			page.getByTestId('platform-setup-panel')
+		);
+		// The panel opens on the Page tab, where the missing pair is
 		// collected; the credentials step is open, tabs and all.
-		await expect(page.getByTestId('platform-setup-panel')).toBeVisible();
 		await expect(page.getByTestId('linkedin-tab-page')).toHaveAttribute('aria-selected', 'true');
 		await expect(credentialsStep(page)).toHaveAttribute('open', '');
 		expect(connectPosts).toHaveLength(0);
