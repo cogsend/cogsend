@@ -657,7 +657,21 @@
 		appFormBusy = true;
 		appFormError = null;
 		try {
-			const res = await fetch(`/api/settings/platform-apps/${platform}`, { method: 'DELETE' });
+			// LinkedIn keeps both app pairs in one stored blob, so Remove names
+			// the open tab's pair and leaves the other pair stored. Other
+			// platforms have a single set and remove the whole row.
+			const names =
+				platform === 'linkedin'
+					? setupTab === 'page'
+						? (PLATFORM_SETUP.linkedin.optionalSecrets ?? [])
+						: PLATFORM_SETUP.linkedin.secrets
+					: undefined;
+			const res = await fetch(`/api/settings/platform-apps/${platform}`, {
+				method: 'DELETE',
+				...(names
+					? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) }
+					: {})
+			});
 			const payload = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(payload.error || 'Could not remove the credentials');
 			applyCredentialStatus(payload);
@@ -1333,6 +1347,9 @@
 							: secretNames}
 					{@const missing = tabSecrets.filter((name) => !secretPresence[name])}
 					{@const alreadySet = tabSecrets.filter((name) => secretPresence[name])}
+					{@const linkedinAnyMissing =
+						setup.secrets.some((name) => !secretPresence[name]) ||
+						(setup.optionalSecrets ?? []).some((name) => !secretPresence[name])}
 					{@const redirectUri = callbackUri(setupPanel, appUrl || page.url.origin)}
 					{@const origin = (appUrl || page.url.origin).replace(/\/+$/, '')}
 					{@const command = secretsPutCommandFor(missing)}
@@ -1588,11 +1605,12 @@
 							     install has the form above, which needs neither. With every
 							     name already set there is nothing to put, and the command
 							     would render with an empty name list. LinkedIn keeps the
-							     area reserved when that happens: which tab has something
-							     to put changes with the selected tab, and a step that
+							     area reserved while either tab has something to put: which
+							     tab it is changes with the selected tab, and a step that
 							     appears and disappears would resize the dialog on a tab
-							     switch. -->
-							{#if !buttonInstall && (missing.length || panel === 'linkedin')}
+							     switch. With neither tab missing anything there is no
+							     switch that can resize, so nothing renders. -->
+							{#if !buttonInstall && (missing.length || (panel === 'linkedin' && linkedinAnyMissing))}
 								<div class={panel === 'linkedin' ? 'min-h-[2.75rem]' : undefined}>
 									{#if missing.length}
 										<details
