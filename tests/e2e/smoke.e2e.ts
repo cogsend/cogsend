@@ -320,13 +320,17 @@ test('a platform without app credentials shows its setup steps, not a failure', 
 	) {
 		// Step 3 follows the selected tab: the Page tab lists the Page pair and
 		// never the member names, and the open step stays open across the switch
-		// (a shared open state), so the dialog keeps its size.
+		// (a shared open state), so the dialog keeps its size. The names and the
+		// command render in the details body, not the summary header, so the text
+		// assertions scope to the details wrapping the step-3 summary.
 		await page.getByTestId('linkedin-tab-page').click();
-		const step3 = page.getByTestId('setup-step-3');
-		await expect(step3).toBeVisible();
+		const step3 = page.locator('details').filter({ has: page.getByTestId('setup-step-3') });
+		await expect(page.getByTestId('setup-step-3')).toBeVisible();
 		await expect(step3).toContainText('LINKEDIN_PAGE_CLIENT_ID');
 		await expect(step3).not.toContainText('LINKEDIN_CLIENT_ID');
-		await expect(page.getByTestId('setup-command')).toHaveText(
+		const pageCommand = page.getByTestId('setup-command');
+		await expect(pageCommand).toBeVisible();
+		await expect(pageCommand).toHaveText(
 			'npm run secrets:put LINKEDIN_PAGE_CLIENT_ID LINKEDIN_PAGE_CLIENT_SECRET'
 		);
 		await page.getByTestId('linkedin-tab-profile').click();
@@ -336,9 +340,11 @@ test('a platform without app credentials shows its setup steps, not a failure', 
 	// must not send someone to a command they cannot run.
 	await expect(page.getByTestId('platform-setup-panel')).toContainText('Cloudflare dashboard');
 	// Copying is the point of the block: the value has to reach the clipboard,
-	// not just look like it did.
+	// not just look like it did. The panel can carry a second copy button whose
+	// name starts with the same words (the LinkedIn Page app's URI), so match
+	// the member app's button by its exact name.
 	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-	const copyUri = page.getByRole('button', { name: 'Copy the redirect URI' });
+	const copyUri = page.getByRole('button', { name: 'Copy the redirect URI', exact: true });
 	await copyUri.click();
 	// Icon-only button: the confirmation is the tick, announced to a screen
 	// reader through the status region rather than drawn as text.
