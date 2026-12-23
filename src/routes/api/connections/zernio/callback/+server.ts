@@ -49,7 +49,7 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 		const apiKey = await decryptSecret(pending.clientSecretEnc, locals.env.APP_ENCRYPTION_KEY);
 		const accountId = url.searchParams.get('accountId') ?? '';
 		const account = (await listAccounts({ apiKey, profileId: pending.clientId })).find(
-			(a) => a._id === accountId
+			(a) => a.id === accountId
 		);
 		if (!account) throw new Error('Zernio did not report the connected account');
 		const platform = fromZernioPlatform(account.platform);

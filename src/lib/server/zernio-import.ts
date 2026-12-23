@@ -7,12 +7,7 @@ import { connections } from './db/schema';
 import type { AppEnv } from './env';
 import { fail } from './http';
 import { ProviderError, type ConnectionCredentials } from './providers/types';
-import {
-	isZernioAccountDead,
-	zernioApiMessage,
-	zernioProfileId,
-	type ZernioAccount
-} from './zernio';
+import { isZernioAccountDead, zernioApiMessage, type ZernioAccount } from './zernio';
 
 export interface ImportableAccount {
 	id: string;
@@ -35,17 +30,17 @@ export function toImportable(
 	importedIds: Set<string>
 ): ImportableAccount | null {
 	const platform = fromZernioPlatform(account.platform);
-	if (!platform || account.enabled === false) return null;
+	if (!platform || account.isEnabled === false) return null;
 	const handle = handleOf(account);
 	return {
-		id: account._id,
+		id: account.id,
 		platform,
-		profileId: zernioProfileId(account),
+		profileId: account.profileId,
 		handle,
 		displayName: account.displayName?.trim() || handle,
 		avatarUrl: account.profilePicture || null,
 		needsReconnection: isZernioAccountDead(account),
-		imported: importedIds.has(account._id)
+		imported: importedIds.has(account.id)
 	};
 }
 
@@ -112,13 +107,13 @@ export async function upsertZernioConnection(opts: {
 		handle,
 		avatarUrl: account.profilePicture || null,
 		credentialsEncrypted: await encryptJson(
-			{ zernioApiKey: apiKey, zernioAccountId: account._id },
+			{ zernioApiKey: apiKey, zernioAccountId: account.id },
 			env.APP_ENCRYPTION_KEY
 		),
 		metaJson: JSON.stringify({
 			provider: 'zernio',
-			zernioAccountId: account._id,
-			zernioProfileId: zernioProfileId(account)
+			zernioAccountId: account.id,
+			zernioProfileId: account.profileId
 		}),
 		status: isZernioAccountDead(account) ? 'expired' : 'active',
 		updatedAt: now
@@ -134,7 +129,7 @@ export async function upsertZernioConnection(opts: {
 	).find(
 		(row) =>
 			isZernioConnection(row.metaJson) &&
-			parseJson<{ zernioAccountId?: string }>(row.metaJson, {}).zernioAccountId === account._id
+			parseJson<{ zernioAccountId?: string }>(row.metaJson, {}).zernioAccountId === account.id
 	);
 	if (existing) {
 		return (

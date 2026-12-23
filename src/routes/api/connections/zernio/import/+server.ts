@@ -30,7 +30,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// Fetched again rather than trusted from the browser: the row stores
 		// what Zernio says the account is.
 		const accounts = await listAccounts({ apiKey });
-		const byId = new Map(accounts.map((account) => [account._id, account]));
+		const byId = new Map(accounts.map((account) => [account.id, account]));
 		const missing = ids.filter((id) => !byId.has(id));
 		if (missing.length) return fail(`Zernio has no account ${missing.join(', ')} on this key`);
 		const unsupported = ids.filter((id) => toImportable(byId.get(id)!, new Set()) === null);

@@ -1796,18 +1796,16 @@ describe('publish auth classification', () => {
 
 		const publishedPost = (postId: string) =>
 			Response.json({
-				post: {
-					_id: postId,
-					platforms: [
-						{
-							platform: 'twitter',
-							accountId: 'acc-1',
-							status: 'published',
-							platformPostId: '555',
-							platformPostUrl: 'https://x.com/acme/status/555'
-						}
-					]
-				}
+				id: postId,
+				platforms: [
+					{
+						platform: 'twitter',
+						accountId: 'acc-1',
+						status: 'published',
+						platformPostId: '555',
+						platformPostUrl: 'https://x.com/acme/status/555'
+					}
+				]
 			});
 
 		it('publishes and records the platform permalink', async () => {
@@ -1815,10 +1813,10 @@ describe('publish auth classification', () => {
 			const targetId = await target(conn);
 			const seen: Request[] = [];
 			const fetchImpl = mockFetch({
-				'/v1/posts/post-a': () => publishedPost('post-a'),
-				'/v1/posts': (req) => {
+				'/v2/posts/post-a': () => publishedPost('post-a'),
+				'/v2/posts': (req) => {
 					seen.push(req);
-					return Response.json({ post: { _id: 'post-a', platforms: [] } });
+					return Response.json({ id: 'post-a', platforms: [] });
 				}
 			});
 			// The real poll interval is 3 s; the provider is memoised, so the
@@ -1831,29 +1829,28 @@ describe('publish auth classification', () => {
 			expect(row.remotePostId).toBe('555');
 			expect(row.remoteUrl).toBe('https://x.com/acme/status/555');
 			expect(seen[0].headers.get('authorization')).toBe('Bearer zk_1');
-			expect(seen[0].headers.get('x-request-id')).toBe(`${targetId}-0`);
+			expect(seen[0].headers.get('idempotency-key')).toMatch(
+				new RegExp(`^${targetId}-0\\.[0-9a-f]{16}$`)
+			);
 		});
 
 		it('expires the connection when Zernio reports the token dead', async () => {
 			const conn = await zernioConnection();
 			const targetId = await target(conn);
 			const fetchImpl = mockFetch({
-				'/v1/posts/post-b': () =>
+				'/v2/posts/post-b': () =>
 					Response.json({
-						post: {
-							_id: 'post-b',
-							platforms: [
-								{
-									platform: 'twitter',
-									accountId: 'acc-1',
-									status: 'failed',
-									errorCategory: 'auth_expired',
-									errorMessage: 'Reconnect the account'
-								}
-							]
-						}
+						id: 'post-b',
+						platforms: [
+							{
+								platform: 'twitter',
+								accountId: 'acc-1',
+								status: 'failed',
+								error: { category: 'auth_expired', message: 'Reconnect the account' }
+							}
+						]
 					}),
-				'/v1/posts': () => Response.json({ post: { _id: 'post-b', platforms: [] } })
+				'/v2/posts': () => Response.json({ id: 'post-b', platforms: [] })
 			});
 			const result = await publishTarget(db, TEST_ENV, store, targetId, { fetchImpl });
 			expect(result.status).toBe('failed');
@@ -1871,14 +1868,14 @@ describe('publish auth classification', () => {
 			const creates: Request[] = [];
 			const create = (req: Request) => {
 				creates.push(req);
-				return Response.json({ post: { _id: 'post-slow', platforms: [] } });
+				return Response.json({ id: 'post-slow', platforms: [] });
 			};
 			const timeout: FetchLike = async (input, init) => {
 				const url = String(input instanceof Request ? input.url : input);
-				if (url.includes('/v1/posts/post-slow')) {
+				if (url.includes('/v2/posts/post-slow')) {
 					throw Object.assign(new Error('Provider request timed out'), { status: 504 });
 				}
-				return mockFetch({ '/v1/posts': create })(input, init);
+				return mockFetch({ '/v2/posts': create })(input, init);
 			};
 			const first = await publishTarget(db, TEST_ENV, store, targetId, { fetchImpl: timeout });
 			expect(first.status).toBe('scheduled');
@@ -1886,8 +1883,8 @@ describe('publish auth classification', () => {
 
 			const second = await publishTarget(db, TEST_ENV, store, targetId, {
 				fetchImpl: mockFetch({
-					'/v1/posts/post-slow': () => publishedPost('post-slow'),
-					'/v1/posts': create
+					'/v2/posts/post-slow': () => publishedPost('post-slow'),
+					'/v2/posts': create
 				}),
 				now: new Date(Date.now() + 5 * 60_000)
 			});
@@ -1911,24 +1908,21 @@ describe('publish auth classification', () => {
 			});
 			const creates: Request[] = [];
 			const dead = mockFetch({
-				'/v1/posts/post-dead': () =>
+				'/v2/posts/post-dead': () =>
 					Response.json({
-						post: {
-							_id: 'post-dead',
-							platforms: [
-								{
-									platform: 'twitter',
-									accountId: 'acc-1',
-									status: 'failed',
-									errorCategory: 'platform_error',
-									errorMessage: 'X is down'
-								}
-							]
-						}
+						id: 'post-dead',
+						platforms: [
+							{
+								platform: 'twitter',
+								accountId: 'acc-1',
+								status: 'failed',
+								error: { category: 'platform_error', message: 'X is down' }
+							}
+						]
 					}),
-				'/v1/posts': (req) => {
+				'/v2/posts': (req) => {
 					creates.push(req);
-					return Response.json({ post: { _id: 'post-fresh', platforms: [] } });
+					return Response.json({ id: 'post-fresh', platforms: [] });
 				}
 			});
 			const first = await publishTarget(db, TEST_ENV, store, targetId, { fetchImpl: dead });
@@ -1937,11 +1931,11 @@ describe('publish auth classification', () => {
 			expect(creates).toHaveLength(0);
 
 			const fresh = mockFetch({
-				'/v1/posts/post-fresh': () => publishedPost('post-fresh'),
-				'/v1/posts/post-dead': () => new Response('must not poll the dead post', { status: 500 }),
-				'/v1/posts': (req) => {
+				'/v2/posts/post-fresh': () => publishedPost('post-fresh'),
+				'/v2/posts/post-dead': () => new Response('{}', { status: 404 }),
+				'/v2/posts': (req) => {
 					creates.push(req);
-					return Response.json({ post: { _id: 'post-fresh', platforms: [] } });
+					return Response.json({ id: 'post-fresh', platforms: [] });
 				}
 			});
 			const second = await publishTarget(db, TEST_ENV, store, targetId, {
@@ -1950,13 +1944,44 @@ describe('publish auth classification', () => {
 			});
 			expect(second.status).toBe('published');
 			expect(creates).toHaveLength(1);
+			// Zernio answers a known id with the dead post, so this needs its own.
+			expect(creates[0].headers.get('idempotency-key')).toMatch(/\.post-dead$/);
+		});
+
+		it('remembers the dead post when the attempt that replaces it fails too', async () => {
+			const conn = await zernioConnection();
+			const targetId = await target(conn);
+			const gone = () => new Response('{}', { status: 404 });
+			const keys: (string | null)[] = [];
+			const attempt = (minutes: number, create: () => Response) =>
+				publishTarget(db, TEST_ENV, store, targetId, {
+					fetchImpl: mockFetch({
+						'/v2/posts/post-dead': gone,
+						'/v2/posts/post-new': () => publishedPost('post-new'),
+						'/v2/posts': (req) => {
+							keys.push(req.headers.get('idempotency-key'));
+							return create();
+						}
+					}),
+					now: new Date(Date.now() + minutes * 60_000)
+				});
+			const made = (id: string) => () => Response.json({ id, platforms: [] });
+			expect((await attempt(0, made('post-dead'))).status).toBe('failed');
+			await db
+				.update(publishTargets)
+				.set({ status: 'pending' })
+				.where(eq(publishTargets.id, targetId));
+			expect((await attempt(5, () => new Response('', { status: 503 }))).status).toBe('scheduled');
+			expect(await attempt(30, made('post-new'))).toMatchObject({ status: 'published' });
+			expect(keys[1]).toBe(`${keys[0]}.post-dead`);
+			expect(keys[2]).toBe(keys[1]);
 		});
 
 		it('a rejected key never publishes and expires the connection', async () => {
 			const conn = await zernioConnection();
 			const targetId = await target(conn);
 			const fetchImpl = mockFetch({
-				'/v1/posts': () => Response.json({ error: 'Invalid API key' }, { status: 401 })
+				'/v2/posts': () => Response.json({ error: { message: 'Invalid API key' } }, { status: 401 })
 			});
 			const result = await publishTarget(db, TEST_ENV, store, targetId, { fetchImpl });
 			expect(result.status).toBe('failed');

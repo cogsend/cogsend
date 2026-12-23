@@ -3,7 +3,8 @@ import { platformName, supportsThreads } from '#lib/domain/platforms.js';
 import {
 	createPost,
 	getPost,
-	zernioEntryAccountId,
+	findPost,
+	zernioApiError,
 	type ZernioPlatformEntry,
 	type ZernioPost
 } from '../zernio';
@@ -11,6 +12,7 @@ import { getProvider } from './index';
 import { validateBlueskyPost } from './bluesky';
 import { deriveYoutubeTitle, normalizeYoutubePrivacy } from './youtube';
 import type { PublicMediaVariant } from '../public-media';
+import { bytesToHex, utf8Bytes } from '#lib/domain/bytes.js';
 import { providerFetch } from './timed-fetch';
 import {
 	ProviderError,
@@ -23,42 +25,76 @@ import {
 	type PublishResult
 } from './types';
 
-function existingPostIdFrom(err: ProviderError): string | null {
+interface CreateOptions {
+	apiKey: string;
+	accountId: string;
+	body: Record<string, unknown>;
+	targetKey: string;
+	contentHash: string;
+	replaces?: string;
+	fetchImpl: FetchLike;
+}
+
+function isDead(post: ZernioPost, accountId: string): boolean {
+	const status = entryFor(post, accountId)?.status ?? post.status;
+	return status === 'failed' || status === 'cancelled';
+}
+
+/**
+ * Zernio's duplicate refusal names the post it already has. The target's key on
+ * that post proves it is an earlier attempt of this target; any other post is a
+ * real duplicate. Posts made through API v1 carry the key in their metadata.
+ */
+async function adoptDuplicate(err: unknown, opts: CreateOptions): Promise<string> {
+	if (!(err instanceof ProviderError)) throw err;
+	const postId = zernioApiError(err.detail).details?.existingPostId;
+	if (!postId) throw err;
+	const existing = await getPost({ apiKey: opts.apiKey, postId, fetchImpl: opts.fetchImpl });
+	const ours =
+		existing.externalId?.startsWith(`${opts.targetKey}.`) ||
+		existing.metadata?.cogsendRequestId === opts.targetKey;
+	if (!ours) throw err;
+	return postId;
+}
+
+/**
+ * A post given up on can still be live: retried in Zernio, or only unreadable
+ * for a while. It stands in for a new one only with the same content, which a
+ * post made through API v1 cannot tell. A draft in Zernio never goes out.
+ */
+async function wasRevived(postId: string, opts: CreateOptions): Promise<boolean> {
 	try {
-		const body = JSON.parse(err.detail ?? '') as { details?: { existingPostId?: unknown } };
-		const id = body.details?.existingPostId;
-		return typeof id === 'string' && id ? id : null;
-	} catch {
-		return null;
+		const post = await getPost({ apiKey: opts.apiKey, postId, fetchImpl: opts.fetchImpl });
+		const sameContent =
+			!post.externalId || post.externalId.startsWith(`${opts.targetKey}.${opts.contentHash}`);
+		return sameContent && post.status !== 'draft' && !isDead(post, opts.accountId);
+	} catch (err) {
+		if (err instanceof ProviderError && err.status === 404) return false;
+		throw err;
 	}
 }
 
 /**
- * A create can outlive the request timeout (a Threads thread publishes inside
- * the call) while Zernio carries on and posts it. Zernio's duplicate check runs
- * before its x-request-id replay, so the retry gets a 409 naming the post it
- * already made. The request id in the post's metadata proves which 409s are
- * ours to adopt; any other is a real duplicate.
+ * A retry after a lost answer carries the same request id, so Zernio answers it
+ * with the first post instead of making a second one. An edited post, or one
+ * that replaces a dead post, is a new request and gets an id of its own.
  */
-async function createOrAdopt(opts: {
-	apiKey: string;
-	body: Record<string, unknown>;
-	requestId: string;
-	fetchImpl: FetchLike;
-}): Promise<string> {
+async function createOrAdopt(opts: CreateOptions): Promise<string> {
+	const { apiKey, targetKey, contentHash, replaces, fetchImpl } = opts;
+	if (replaces && (await wasRevived(replaces, opts))) return replaces;
+	const requestId = [targetKey, contentHash, replaces].filter(Boolean).join('.');
+	const body = { ...opts.body, externalId: requestId };
 	try {
-		return (await createPost(opts))._id;
+		return (await createPost({ apiKey, body, idempotencyKey: requestId, fetchImpl })).id;
 	} catch (err) {
-		if (!(err instanceof ProviderError) || err.status !== 409) throw err;
-		const existingId = existingPostIdFrom(err);
-		if (!existingId) throw err;
-		const existing = await getPost({
-			apiKey: opts.apiKey,
-			postId: existingId,
-			fetchImpl: opts.fetchImpl
-		});
-		if (existing.metadata?.cogsendRequestId !== opts.requestId) throw err;
-		return existingId;
+		const code = err instanceof ProviderError ? zernioApiError(err.detail).code : undefined;
+		if (code !== 'idempotency_key_reused') return adoptDuplicate(err, opts);
+		// Media links are signed again on every attempt, so Zernio sees another
+		// body under the same id. Finding no post means the first request may
+		// still be running: only a later attempt can tell.
+		const first = await findPost({ apiKey, externalId: requestId, fetchImpl });
+		if (!first) throw err;
+		return first.id;
 	}
 }
 
@@ -114,15 +150,11 @@ export async function buildZernioPostBody(opts: {
 						visibility: normalizeYoutubePrivacy(opts.content.options?.youtubePrivacy)
 					}
 				: null;
-		const platformSpecificData = topicTag
-			? { topic_tag: topicTag }
-			: youtubeData
-				? youtubeData
-				: null;
+		const platformOptions = topicTag ? { topicTag } : youtubeData ? youtubeData : null;
 		return {
 			content: text,
 			...(mediaItems.length ? { mediaItems } : {}),
-			platforms: [platformSpecificData ? { ...target, platformSpecificData } : target],
+			platforms: [platformOptions ? { ...target, platformOptions } : target],
 			publishNow: true
 		};
 	}
@@ -137,33 +169,51 @@ export async function buildZernioPostBody(opts: {
 		platforms: [
 			{
 				...target,
-				platformSpecificData: { threadItems, ...(topicTag ? { topic_tag: topicTag } : {}) }
+				platformOptions: { threadItems, ...(topicTag ? { topicTag } : {}) }
 			}
 		],
 		publishNow: true
 	};
 }
 
+/** Built with storage keys, not links: a link is signed anew on every attempt. */
+async function contentHashOf(opts: {
+	platform: PlatformId;
+	accountId: string;
+	content: NormalizedPost;
+}): Promise<string> {
+	const body = await buildZernioPostBody({
+		...opts,
+		mediaUrlFor: (storageKey, variant) => `${variant ?? ''}/${storageKey}`
+	});
+	const digest = await crypto.subtle.digest(
+		'SHA-256',
+		utf8Bytes(JSON.stringify(body)) as BufferSource
+	);
+	return bytesToHex(new Uint8Array(digest)).slice(0, 16);
+}
+
 function entryFor(post: ZernioPost, accountId: string): ZernioPlatformEntry | undefined {
 	const entries = post.platforms ?? [];
-	return entries.find((e) => zernioEntryAccountId(e) === accountId) ?? entries[0];
+	return entries.find((e) => e.accountId === accountId) ?? entries[0];
 }
 
 /**
  * Zernio already retried the platform before reporting `failed`, and it says
- * why in `errorCategory`. A dead token expires the connection; a platform
+ * why in the entry's error category. A dead token expires the connection; a platform
  * rate limit or outage is worth another attempt (the caller empties the
  * checkpoint first, so that attempt creates a fresh post); anything else is
  * the content or the account, which a retry cannot fix.
  */
 function failureError(platform: string, entry: ZernioPlatformEntry): ProviderError {
-	const reason = entry.errorMessage || 'no reason given';
+	const reason = entry.error?.message || 'no reason given';
 	const message = `Zernio could not publish to ${platformName(platform)}: ${reason}`;
-	if (entry.errorCategory === 'auth_expired') return new ProviderError(message, { code: 'auth' });
-	if (entry.errorCategory === 'platform_rate_limit') {
+	const category = entry.error?.category;
+	if (category === 'auth_expired') return new ProviderError(message, { code: 'auth' });
+	if (category === 'platform_rate_limit') {
 		return new ProviderError(message, { code: 'rate_limited' });
 	}
-	if (entry.errorCategory === 'platform_error' || entry.errorCategory === 'system_error') {
+	if (category === 'platform_error' || category === 'system_error') {
 		return new ProviderError(message, { code: 'upstream' });
 	}
 	return new ProviderError(message, { code: 'forbidden' });
@@ -222,11 +272,13 @@ export function zernioProviderFor(
 					content,
 					mediaUrlFor: publishOpts?.mediaUrlFor
 				});
-				const requestId = zernioRequestId(publishOpts?.idempotencyKey?.(0) ?? crypto.randomUUID());
 				postId = await createOrAdopt({
 					apiKey,
-					body: { ...body, metadata: { cogsendRequestId: requestId } },
-					requestId,
+					accountId,
+					body,
+					targetKey: zernioRequestId(publishOpts?.idempotencyKey?.(0) ?? crypto.randomUUID()),
+					contentHash: await contentHashOf({ platform, accountId, content }),
+					replaces: publishOpts?.resume?.replaces,
 					fetchImpl
 				});
 				await publishOpts?.checkpoint?.({ segmentIds: [postId], remoteUrl: null });
@@ -236,7 +288,9 @@ export function zernioProviderFor(
 			// dead (failed, cancelled, gone), leaving its id there would make every
 			// later attempt poll the same corpse; an empty checkpoint tells
 			// publish.ts to forget it, so the next attempt creates a fresh post.
-			const forgetPost = () => publishOpts?.checkpoint?.({ segmentIds: [], remoteUrl: null });
+			const deadId = postId;
+			const forgetPost = () =>
+				publishOpts?.checkpoint?.({ segmentIds: [], remoteUrl: null, replaces: deadId });
 			for (let poll = 0; poll < maxPolls; poll++) {
 				if (poll > 0) {
 					if (publishOpts?.callsLeft && publishOpts.callsLeft() <= 4) break;
@@ -255,7 +309,7 @@ export function zernioProviderFor(
 				if (status === 'published') {
 					return {
 						remotePostId: entry?.platformPostId || postId,
-						remoteUrl: entry?.platformPostUrl,
+						remoteUrl: entry?.platformPostUrl ?? undefined,
 						segmentIds: [postId]
 					};
 				}

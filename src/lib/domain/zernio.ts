@@ -1,6 +1,6 @@
 import type { PlatformId } from './platforms';
 
-export const ZERNIO_API_BASE = 'https://zernio.com/api';
+export const ZERNIO_API_BASE = 'https://api.zernio.com/v2';
 export const ZERNIO_API_KEYS_URL = 'https://zernio.com/dashboard/api-keys';
 /** `oauth_pending.instance_url` value that marks a Zernio connect attempt. */
 export const ZERNIO_PENDING_MARKER = 'zernio';
@@ -15,6 +15,9 @@ const TO_ZERNIO: Partial<Record<PlatformId, string>> = {
 	linkedin: 'linkedin',
 	bluesky: 'bluesky'
 };
+
+/** Ad accounts are rows of their own in Zernio, so a list names what it needs. */
+export const ZERNIO_PLATFORMS = Object.values(TO_ZERNIO).join(',');
 
 const FROM_ZERNIO: Record<string, PlatformId> = Object.fromEntries(
 	Object.entries(TO_ZERNIO).map(([ours, theirs]) => [theirs, ours as PlatformId])
@@ -45,7 +48,7 @@ export function isZernioConnection(meta: string | object | null | undefined): bo
 	);
 }
 
-/** Zernio validates `x-request-id` as /^[\w.-]{1,128}$/; the pipeline key has a colon. */
+/** Under the 255 characters Zernio takes, with room for what createOrAdopt appends. */
 export function zernioRequestId(key: string): string {
 	return key.replace(/[^\w.-]/g, '-').slice(0, 128);
 }

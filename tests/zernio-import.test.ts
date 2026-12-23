@@ -15,9 +15,9 @@ import {
 import { zernioHttpError, type ZernioAccount } from '#lib/server/zernio.js';
 
 const account = (over: Partial<ZernioAccount> = {}): ZernioAccount => ({
-	_id: 'acc-1',
+	id: 'acc-1',
 	platform: 'twitter',
-	profileId: { _id: 'p1', name: 'Brand' },
+	profileId: 'p1',
 	username: '@acme',
 	displayName: 'Acme',
 	profilePicture: 'https://img.example/a.png',
@@ -47,14 +47,14 @@ describe('zernio import', () => {
 
 	it('reads an inactive Zernio account as needing a reconnect, on import too', async () => {
 		expect(
-			toImportable(account({ _id: 'acc-off', isActive: false }), new Set())?.needsReconnection
+			toImportable(account({ id: 'acc-off', isActive: false }), new Set())?.needsReconnection
 		).toBe(true);
 		const row = await upsertZernioConnection({
 			db,
 			env: TEST_ENV,
 			userId,
 			apiKey: 'zk_1',
-			account: account({ _id: 'acc-off', platform: 'bluesky', isActive: false })
+			account: account({ id: 'acc-off', platform: 'bluesky', isActive: false })
 		});
 		expect(row.status).toBe('expired');
 	});
@@ -71,10 +71,10 @@ describe('zernio import', () => {
 			needsReconnection: false,
 			imported: false
 		});
-		expect(toImportable(account({ _id: 'acc-9' }), imported)?.imported).toBe(true);
+		expect(toImportable(account({ id: 'acc-9' }), imported)?.imported).toBe(true);
 		expect(toImportable(account({ platform: 'tiktok' }), imported)).toBeNull();
 		// Created as a side effect of an ads connect: Zernio's own UI hides it.
-		expect(toImportable(account({ enabled: false }), imported)).toBeNull();
+		expect(toImportable(account({ isEnabled: false }), imported)).toBeNull();
 	});
 
 	it('creates a row with the marker, the key and the account id', async () => {
@@ -140,7 +140,7 @@ describe('zernio import', () => {
 			env: TEST_ENV,
 			userId,
 			apiKey: 'zk_2',
-			account: account({ _id: 'acc-t', platform: 'threads' })
+			account: account({ id: 'acc-t', platform: 'threads' })
 		});
 		expect(viaZernio.id).not.toBe(directId);
 		const direct = (await db.select().from(connections).where(eq(connections.id, directId)))[0];
@@ -160,11 +160,13 @@ describe('zernio import', () => {
 	});
 
 	it('turns a rejected or under-scoped key into a sentence, and leaves the rest alone', async () => {
-		const auth = zernioKeyProblem(zernioHttpError('list', 401, '{"error":"Invalid API key"}'));
+		const auth = zernioKeyProblem(
+			zernioHttpError('list', 401, '{"error":{"message":"Invalid API key"}}')
+		);
 		expect(auth?.status).toBe(400);
 		expect(((await auth!.json()) as { error: string }).error).toBe('Zernio rejected this API key');
 		const scoped = zernioKeyProblem(
-			zernioHttpError('list', 403, '{"error":"This key cannot access accounts"}')
+			zernioHttpError('list', 403, '{"error":{"message":"This key cannot access accounts"}}')
 		);
 		expect(((await scoped!.json()) as { error: string }).error).toBe(
 			'This Zernio API key cannot be used here: This key cannot access accounts'

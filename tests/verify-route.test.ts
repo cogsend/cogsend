@@ -451,6 +451,12 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 	describe('through Zernio', () => {
 		afterEach(() => vi.unstubAllGlobals());
 
+		/** A one-page answer of a Zernio list. */
+		const listed = (data: unknown[]) => ({
+			data,
+			pagination: { nextCursor: null, hasMore: false }
+		});
+
 		async function zernioRow(status = 'expired') {
 			return addConnection(ownerId, {
 				platform: 'x',
@@ -478,17 +484,17 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		it('marks the row active when Zernio still holds a live token', async () => {
 			const id = await zernioRow();
 			stub(() =>
-				Response.json({
-					accounts: [
+				Response.json(
+					listed([
 						{
-							_id: 'acc-1',
+							id: 'acc-1',
 							platform: 'twitter',
 							profileId: 'p1',
 							username: '@acme2',
 							displayName: 'Acme'
 						}
-					]
-				})
+					])
+				)
 			);
 			expect((await verify(id)).status).toBe(200);
 			const row = await statusOf(id);
@@ -499,9 +505,9 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		it('expires the row when Zernio lists the account as inactive', async () => {
 			const id = await zernioRow('active');
 			stub(() =>
-				Response.json({
-					accounts: [{ _id: 'acc-1', platform: 'twitter', profileId: 'p1', isActive: false }]
-				})
+				Response.json(
+					listed([{ id: 'acc-1', platform: 'twitter', profileId: 'p1', isActive: false }])
+				)
 			);
 			expect((await verify(id)).status).toBe(401);
 			expect((await statusOf(id)).status).toBe('expired');
@@ -510,11 +516,9 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 		it('expires the row and says where to reconnect when Zernio reports the token dead', async () => {
 			const id = await zernioRow('active');
 			stub(() =>
-				Response.json({
-					accounts: [
-						{ _id: 'acc-1', platform: 'twitter', profileId: 'p1', needsReconnection: true }
-					]
-				})
+				Response.json(
+					listed([{ id: 'acc-1', platform: 'twitter', profileId: 'p1', needsReconnection: true }])
+				)
 			);
 			const res = await verify(id);
 			expect(res.status).toBe(401);
@@ -524,7 +528,7 @@ describe('POST /api/connections/[id]/verify — session only, gate before write'
 
 		it('expires the row when the key itself is refused, and keeps it on a blip', async () => {
 			const id = await zernioRow('active');
-			stub(() => Response.json({ error: 'Invalid API key' }, { status: 401 }));
+			stub(() => Response.json({ error: { message: 'Invalid API key' } }, { status: 401 }));
 			expect((await verify(id)).status).toBe(401);
 			expect((await statusOf(id)).status).toBe('expired');
 
