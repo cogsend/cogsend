@@ -167,6 +167,8 @@ export interface PublishResume {
 	segmentCids?: string[];
 	remoteUrl?: string | null;
 	pending?: PublishPending | null;
+	/** The dead remote post this run replaces, from an empty checkpoint. */
+	replaces?: string;
 }
 
 /**
@@ -180,6 +182,8 @@ export interface PublishCheckpoint {
 	segmentIds: string[];
 	segmentCids?: string[];
 	remoteUrl?: string | null;
+	/** With an empty list: the remote post that was found dead. */
+	replaces?: string;
 }
 
 /** Reads a stored video in slices or as a stream; a video never fits in memory whole. */
