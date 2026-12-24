@@ -9,12 +9,13 @@ import { first } from '#lib/server/db/client.js';
 import { toAppOrigin } from '#lib/server/oauth-callback.js';
 import { oauthPending } from '#lib/server/db/schema.js';
 import { splitOAuthState, verifyOAuthState } from '#lib/server/oauth-state.js';
-import { listAccounts, zernioApiMessage } from '#lib/server/zernio.js';
+import { getConnection, listAccounts, zernioApiMessage } from '#lib/server/zernio.js';
 import { upsertZernioConnection } from '#lib/server/zernio-import.js';
 
 /**
- * Zernio lands here after its hosted flow with `connected`, `profileId`,
- * `accountId` and `username`, or `error`, `platform` and `error_message`.
+ * Zernio lands here after its hosted flow, with `error`, `platform` and
+ * `error_message` when it failed. Which accounts came in is read from the
+ * connection itself: a Page or organization picker can connect several.
  * The state check mirrors createOAuthCallback: the pending row must exist,
  * be ours, be unexpired and be bound to the session that started the flow.
  */
@@ -47,20 +48,26 @@ export const GET: RequestHandler = async ({ url, locals, cookies }) => {
 	}
 	try {
 		const apiKey = await decryptSecret(pending.clientSecretEnc, locals.env.APP_ENCRYPTION_KEY);
-		const accountId = url.searchParams.get('accountId') ?? '';
-		const account = (await listAccounts({ apiKey, profileId: pending.clientId })).find(
-			(a) => a.id === accountId
+		const connection = await getConnection({ apiKey, connectionId: pending.clientId });
+		if (connection.status !== 'connected') {
+			throw new Error(connection.error?.message || 'Zernio did not finish connecting the account');
+		}
+		const connected = new Set(connection.accountIds);
+		const accounts = (await listAccounts({ apiKey, profileId: connection.profileId })).filter((a) =>
+			connected.has(a.id)
 		);
-		if (!account) throw new Error('Zernio did not report the connected account');
-		const platform = fromZernioPlatform(account.platform);
-		if (!platform) throw new Error(`CogSend cannot post to ${account.platform}`);
-		await upsertZernioConnection({
-			db: locals.db,
-			env: locals.env,
-			userId: pending.userId,
-			apiKey,
-			account
-		});
+		if (!accounts.length) throw new Error('Zernio did not report the connected account');
+		const platform = fromZernioPlatform(accounts[0].platform);
+		if (!platform) throw new Error(`CogSend cannot post to ${accounts[0].platform}`);
+		for (const account of accounts) {
+			await upsertZernioConnection({
+				db: locals.db,
+				env: locals.env,
+				userId: pending.userId,
+				apiKey,
+				account
+			});
+		}
 		redirect(302, `${appUrl}/accounts?connected=${platform}`, toAppOrigin(appUrl));
 	} catch (e) {
 		if (isRedirect(e)) throw e;

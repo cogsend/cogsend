@@ -235,14 +235,23 @@ export async function listAccounts(opts: {
 	});
 }
 
-export async function connectUrl(opts: {
+export interface ZernioConnection {
+	id: string;
+	profileId?: string;
+	status: string;
+	accountIds?: string[];
+	error?: { message?: string } | null;
+}
+
+/** Opens a login. Its id reads how the login ended: see `getConnection`. */
+export async function startConnection(opts: {
 	apiKey: string;
 	platform: string;
 	profileId: string;
 	redirectUrl: string;
 	fetchImpl?: FetchLike;
-}): Promise<string> {
-	const data = await request<{ authUrl?: string }>({
+}): Promise<{ id: string; authUrl: string }> {
+	const data = await request<{ id?: string; authUrl?: string }>({
 		apiKey: opts.apiKey,
 		fetchImpl: opts.fetchImpl,
 		path: '/connections',
@@ -257,7 +266,9 @@ export async function connectUrl(opts: {
 		},
 		prefix: 'connect'
 	});
-	if (!data.authUrl) throw new ProviderError('Zernio connect returned no authorization URL');
+	if (!data.id || !data.authUrl) {
+		throw new ProviderError('Zernio connect returned no authorization URL');
+	}
 	let parsed: URL;
 	try {
 		parsed = new URL(data.authUrl);
@@ -267,7 +278,20 @@ export async function connectUrl(opts: {
 	if (parsed.protocol !== 'https:') {
 		throw new ProviderError('Zernio connect returned a non-HTTPS authorization URL');
 	}
-	return data.authUrl;
+	return { id: data.id, authUrl: data.authUrl };
+}
+
+export async function getConnection(opts: {
+	apiKey: string;
+	connectionId: string;
+	fetchImpl?: FetchLike;
+}): Promise<ZernioConnection> {
+	return request({
+		apiKey: opts.apiKey,
+		fetchImpl: opts.fetchImpl,
+		path: `/connections/${encodeURIComponent(opts.connectionId)}`,
+		prefix: 'read connection'
+	});
 }
 
 function checkedPost(post: ZernioPost | null | undefined): ZernioPost {

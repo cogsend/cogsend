@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-	connectUrl,
 	createPost,
+	getConnection,
 	getPost,
 	listAccounts,
 	listProfiles,
 	probePublishAccess,
+	startConnection,
 	zernioApiMessage,
 	zernioHttpError
 } from '#lib/server/zernio.js';
@@ -83,17 +84,19 @@ describe('zernio client', () => {
 	it('asks for a connect URL with the redirect and returns Zernio’s authUrl', async () => {
 		const seen: Request[] = [];
 		const fetchImpl = mockFetch(
-			{ '/v2/connections': () => Response.json({ authUrl: 'https://x.com/oauth?x=1' }) },
+			{
+				'/v2/connections': () => Response.json({ id: 'con-1', authUrl: 'https://x.com/oauth?x=1' })
+			},
 			seen
 		);
-		const url = await connectUrl({
+		const started = await startConnection({
 			apiKey: 'zk_1',
 			platform: 'twitter',
 			profileId: 'p1',
 			redirectUrl: 'https://cog.example/api/connections/zernio/callback?pending=abc.def',
 			fetchImpl
 		});
-		expect(url).toBe('https://x.com/oauth?x=1');
+		expect(started).toEqual({ id: 'con-1', authUrl: 'https://x.com/oauth?x=1' });
 		expect(seen[0].method).toBe('POST');
 		// Without hostedSelection a login with several Pages or organizations
 		// comes back here unfinished, and CogSend has no picker to finish it.
@@ -103,6 +106,31 @@ describe('zernio client', () => {
 			redirectUrl: 'https://cog.example/api/connections/zernio/callback?pending=abc.def',
 			hostedSelection: true
 		});
+	});
+
+	it('refuses a login without an id, and reads one back by its id', async () => {
+		const seen: Request[] = [];
+		const connection = { id: 'con-1', status: 'connected', accountIds: ['a1', 'a2'] };
+		const fetchImpl = mockFetch(
+			{
+				'/v2/connections/con-1': () => Response.json(connection),
+				'/v2/connections': () => Response.json({ authUrl: 'https://x.com/oauth?x=1' })
+			},
+			seen
+		);
+		await expect(
+			startConnection({
+				apiKey: 'zk_1',
+				platform: 'twitter',
+				profileId: 'p1',
+				redirectUrl: 'https://cog.example/cb',
+				fetchImpl
+			})
+		).rejects.toThrow('no authorization URL');
+		expect(await getConnection({ apiKey: 'zk_1', connectionId: 'con-1', fetchImpl })).toEqual(
+			connection
+		);
+		expect(seen[1].method).toBe('GET');
 	});
 
 	it('creates a post under its idempotency key and reads one back', async () => {
