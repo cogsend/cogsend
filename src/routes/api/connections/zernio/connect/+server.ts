@@ -9,7 +9,7 @@ import { oauthPending } from '#lib/server/db/schema.js';
 import { fail, handleError, ok } from '#lib/server/http.js';
 import { bindOAuthState } from '#lib/server/oauth-state.js';
 import { requireSession } from '#lib/server/require.js';
-import { connectUrl } from '#lib/server/zernio.js';
+import { startConnection } from '#lib/server/zernio.js';
 import {
 	resolveZernioKey,
 	zernioCallbackUrl,
@@ -50,24 +50,25 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 			pendingId,
 			sessionId
 		});
-		// The key has to survive the round trip through Zernio and the platform;
-		// the pending row's encrypted slot is where the other flows keep theirs.
-		await locals.db.insert(oauthPending).values({
-			id: pendingId,
-			userId: user.id,
-			instanceUrl: ZERNIO_PENDING_MARKER,
-			clientId: profileId,
-			clientSecretEnc: await encryptSecret(apiKey, locals.env.APP_ENCRYPTION_KEY),
-			expiresAt: new Date(Date.now() + OAUTH_PENDING_TTL_MS),
-			createdAt: new Date()
-		});
-		const authorizeUrl = await connectUrl({
+		const connection = await startConnection({
 			apiKey,
 			platform: zernioPlatform,
 			profileId,
 			redirectUrl: zernioCallbackUrl(locals.env.APP_URL, bound)
 		});
-		return ok({ authorizeUrl });
+		// The key has to survive the round trip through Zernio and the platform;
+		// the pending row's encrypted slot is where the other flows keep theirs. The
+		// connection id is how the callback asks Zernio which accounts came in.
+		await locals.db.insert(oauthPending).values({
+			id: pendingId,
+			userId: user.id,
+			instanceUrl: ZERNIO_PENDING_MARKER,
+			clientId: connection.id,
+			clientSecretEnc: await encryptSecret(apiKey, locals.env.APP_ENCRYPTION_KEY),
+			expiresAt: new Date(Date.now() + OAUTH_PENDING_TTL_MS),
+			createdAt: new Date()
+		});
+		return ok({ authorizeUrl: connection.authUrl });
 	} catch (err) {
 		return zernioKeyProblem(err) ?? handleError(err);
 	}

@@ -36,7 +36,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			)
 		);
 		return ok({
-			profiles: profiles.map((p) => ({ id: p._id, name: p.name })),
+			profiles: profiles.map((p) => ({ id: p.id, name: p.name })),
 			accounts: accounts
 				.map((account) => toImportable(account, importedIds))
 				.filter((account) => account !== null),

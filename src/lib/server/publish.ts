@@ -660,6 +660,7 @@ export async function publishTarget(
 						segmentIds: state.segmentIds,
 						segmentCids: state.segmentCids,
 						remoteUrl: state.remoteUrl ?? null,
+						replaces: state.replaces,
 						...(resumeState.hashes ? { segmentHashes: resumeState.hashes } : {}),
 						checkpoint: true
 					})
@@ -780,6 +781,7 @@ export async function publishTarget(
 					segmentIds: rawResume.segmentIds,
 					segmentCids: rawResume.segmentCids,
 					remoteUrl: rawResume.remoteUrl,
+					replaces: rawResume.replaces,
 					...(rawResume.pending ? { pending: rawResume.pending } : {})
 				};
 			}
@@ -1057,7 +1059,10 @@ async function refreshWithStoredRetry(
 	}
 }
 
-async function lastPartialResume(db: AppDb, targetId: string) {
+async function lastPartialResume(
+	db: AppDb,
+	targetId: string
+): Promise<(PublishResume & { segmentHashes?: string[] }) | null> {
 	// Newest-first with a cap: resume only needs the latest summary bearing
 	// segment ids, and attempt history grows without bound per target.
 	const attempts = await db
@@ -1073,6 +1078,7 @@ async function lastPartialResume(db: AppDb, targetId: string) {
 			segmentHashes?: string[];
 			remoteUrl?: string | null;
 			remotePostId?: string;
+			replaces?: string;
 			pending?: PublishPending | null;
 		}>(attempt.responseSummary, {});
 		const segmentHashes = Array.isArray(summary.segmentHashes) ? summary.segmentHashes : undefined;
@@ -1091,7 +1097,11 @@ async function lastPartialResume(db: AppDb, targetId: string) {
 		// An empty list is a statement, not an absence: the provider found the
 		// remote post it was resuming dead and asked for a fresh start.
 		if (Array.isArray(summary.segmentIds)) {
-			if (!summary.segmentIds.length) return null;
+			if (!summary.segmentIds.length) {
+				return typeof summary.replaces === 'string'
+					? { segmentIds: [], replaces: summary.replaces }
+					: null;
+			}
 			return {
 				segmentIds: summary.segmentIds,
 				segmentCids: summary.segmentCids,
@@ -1210,6 +1220,7 @@ async function markFailed(
 			summary.segmentIds = carried.segmentIds;
 			summary.segmentCids = carried.segmentCids;
 			summary.remoteUrl = carried.remoteUrl ?? null;
+			if ('replaces' in carried) summary.replaces = carried.replaces;
 			if (opts.segmentHashes) summary.segmentHashes = opts.segmentHashes;
 		} else if (park) {
 			summary.segmentIds = [];

@@ -1,66 +1,54 @@
-import { ZERNIO_API_BASE } from '#lib/domain/zernio.js';
+import { ZERNIO_API_BASE, ZERNIO_PLATFORMS } from '#lib/domain/zernio.js';
 import { ProviderError, type FetchLike } from './providers/types';
 import { providerFetch } from './providers/timed-fetch';
 
 export interface ZernioProfile {
-	_id: string;
+	id: string;
 	name: string;
 	isDefault?: boolean;
 }
 
 export interface ZernioAccount {
-	_id: string;
+	id: string;
 	platform: string;
-	profileId: string | { _id: string; name?: string };
+	profileId: string;
 	username?: string;
-	displayName?: string;
+	displayName?: string | null;
 	profilePicture?: string | null;
-	profileUrl?: string;
 	isActive?: boolean;
 	needsReconnection?: boolean;
-	enabled?: boolean;
+	isEnabled?: boolean;
 }
 
 export interface ZernioPlatformEntry {
 	platform: string;
-	accountId: string | { _id: string };
+	accountId: string;
 	status?: string;
-	platformPostId?: string;
-	platformPostUrl?: string;
-	errorMessage?: string;
-	errorCategory?: string;
+	platformPostId?: string | null;
+	platformPostUrl?: string | null;
+	error?: { message?: string; category?: string | null } | null;
 }
 
 export interface ZernioPost {
-	_id: string;
+	id: string;
 	status?: string;
+	externalId?: string | null;
 	metadata?: { cogsendRequestId?: string };
 	platforms?: ZernioPlatformEntry[];
 }
 
-export function zernioProfileId(account: ZernioAccount): string {
-	return typeof account.profileId === 'string' ? account.profileId : account.profileId._id;
+export interface ZernioApiError {
+	code?: string;
+	message?: string;
+	details?: { existingPostId?: string; requiredGroup?: string };
 }
 
-export function zernioEntryAccountId(entry: ZernioPlatformEntry): string {
-	return typeof entry.accountId === 'string' ? entry.accountId : entry.accountId._id;
-}
-
-function apiMessageFrom(body: string): string | null {
+export function zernioApiError(body: string | null | undefined): ZernioApiError {
 	try {
-		const parsed = JSON.parse(body) as { error?: unknown };
-		return typeof parsed.error === 'string' && parsed.error ? parsed.error : null;
+		const parsed = JSON.parse(body ?? '') as { error?: ZernioApiError | null } | null;
+		return parsed?.error && typeof parsed.error === 'object' ? parsed.error : {};
 	} catch {
-		return null;
-	}
-}
-
-function apiCodeFrom(body: string): string | null {
-	try {
-		const parsed = JSON.parse(body) as { code?: unknown };
-		return typeof parsed.code === 'string' ? parsed.code : null;
-	} catch {
-		return null;
+		return {};
 	}
 }
 
@@ -80,7 +68,8 @@ export function isZernioAccountDead(account: {
  * carries exactly that pair of decisions through publish.ts.
  */
 export function zernioHttpError(prefix: string, status: number, body: string): ProviderError {
-	const reason = apiMessageFrom(body) ?? body.slice(0, 300);
+	const { code, message, details } = zernioApiError(body);
+	const reason = message || body.slice(0, 300);
 	const detail = body.slice(0, 2000);
 	if (status === 401) {
 		return new ProviderError(`Zernio ${prefix} failed (401): ${reason}`, {
@@ -103,21 +92,31 @@ export function zernioHttpError(prefix: string, status: number, body: string): P
 			detail
 		});
 	}
+	// Both mean the key was already sent: with the same body while the first
+	// request runs, or with another one (media links are signed per attempt).
+	if (code === 'idempotency_conflict' || code === 'idempotency_key_reused') {
+		return new ProviderError('Zernio has not finished an earlier attempt at this post', {
+			status,
+			code: 'upstream',
+			detail
+		});
+	}
+	if (code === 'account_disconnected' || code === 'account_reconnect_required') {
+		return new ProviderError(`Zernio: ${reason}`, { status, code: 'auth', detail });
+	}
 	// These two get their own sentences: humanizeError turns "already scheduled"
-	// (Zernio's 409 wording) into CogSend's own schedule clash and "403" into a
-	// platform policy refusal, both of which send the reader somewhere wrong.
-	if (status === 409) {
+	// (Zernio's duplicate wording) into CogSend's own schedule clash and "403" into
+	// a platform policy refusal, both of which send the reader somewhere wrong.
+	if (code === 'duplicate_content') {
 		return new ProviderError(
 			'Zernio refused a duplicate: the same content was posted to this account in the last 24 hours',
 			{ status, code: 'forbidden', detail }
 		);
 	}
 	if (status === 403) {
-		const code = apiCodeFrom(body);
-		if (code === 'ACCOUNT_DISCONNECTED') {
-			return new ProviderError(`Zernio: ${reason}`, { status, code: 'auth', detail });
-		}
-		const keyProblem = code === 'insufficient_permissions' || /read-only/i.test(reason);
+		// `insufficient_permissions` also covers accounts the key does not own, so
+		// only a missing group or a read-only key points at the key itself.
+		const keyProblem = Boolean(details?.requiredGroup) || /read-only/i.test(reason);
 		return new ProviderError(
 			keyProblem
 				? `Zernio refused this request: ${reason}. The API key may be read-only or lack the publishing group`
@@ -133,24 +132,24 @@ export function zernioHttpError(prefix: string, status: number, body: string): P
 }
 
 /**
- * Zernio checks the key's write permission and its publishing group before it
- * reads the body, and a dryRun with no TikTok target is refused as a 400 after
- * those checks without creating anything. So the answer says whether this key
- * can publish: resolves for a usable key, throws the 401/403 for one that cannot.
+ * Zernio checks the key's write permission and its publishing group first, and
+ * then refuses a create without an Idempotency-Key as a 400, so this creates
+ * nothing. The answer says whether this key can publish: resolves for a usable
+ * key, throws the 401/403 for one that cannot.
  */
 export async function probePublishAccess(opts: {
 	apiKey: string;
 	fetchImpl?: FetchLike;
 }): Promise<void> {
 	const fetchImpl = opts.fetchImpl ?? providerFetch;
-	const res = await fetchImpl(`${ZERNIO_API_BASE}/v1/posts`, {
+	const res = await fetchImpl(`${ZERNIO_API_BASE}/posts`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${opts.apiKey}`,
 			Accept: 'application/json',
 			'Content-Type': 'application/json'
 		},
-		body: JSON.stringify({ dryRun: true, platforms: [] })
+		body: '{}'
 	});
 	if (res.status === 401 || res.status === 403) {
 		throw zernioHttpError('publish check', res.status, await res.text());
@@ -158,14 +157,14 @@ export async function probePublishAccess(opts: {
 }
 
 export function zernioApiMessage(err: unknown): string {
-	if (err instanceof ProviderError && err.detail) {
-		const own = apiMessageFrom(err.detail);
+	if (err instanceof ProviderError) {
+		const own = zernioApiError(err.detail).message;
 		if (own) return own;
 	}
 	return err instanceof Error ? err.message : String(err);
 }
 
-async function request<T>(opts: {
+interface RequestOptions {
 	apiKey: string;
 	path: string;
 	method?: 'GET' | 'POST';
@@ -173,7 +172,9 @@ async function request<T>(opts: {
 	headers?: Record<string, string>;
 	prefix: string;
 	fetchImpl?: FetchLike;
-}): Promise<T> {
+}
+
+async function request<T>(opts: RequestOptions): Promise<T> {
 	const fetchImpl = opts.fetchImpl ?? providerFetch;
 	const res = await fetchImpl(`${ZERNIO_API_BASE}${opts.path}`, {
 		method: opts.method ?? 'GET',
@@ -189,16 +190,34 @@ async function request<T>(opts: {
 	return (await res.json()) as T;
 }
 
+/** Zernio caps a page at 100 rows, so every list is read to its last page. */
+async function listAll<T>(opts: {
+	apiKey: string;
+	path: string;
+	params?: Record<string, string | undefined>;
+	prefix: string;
+	fetchImpl?: FetchLike;
+}): Promise<T[]> {
+	const { params = {}, path, ...rest } = opts;
+	const query = new URLSearchParams({ limit: '100' });
+	for (const [name, value] of Object.entries(params)) if (value) query.set(name, value);
+	const rows: T[] = [];
+	for (;;) {
+		const page = await request<{ data: T[]; pagination: { nextCursor: string | null } }>({
+			...rest,
+			path: `${path}?${query}`
+		});
+		rows.push(...page.data);
+		if (!page.pagination.nextCursor) return rows;
+		query.set('cursor', page.pagination.nextCursor);
+	}
+}
+
 export async function listProfiles(opts: {
 	apiKey: string;
 	fetchImpl?: FetchLike;
 }): Promise<ZernioProfile[]> {
-	const data = await request<{ profiles?: ZernioProfile[] }>({
-		...opts,
-		path: '/v1/profiles',
-		prefix: 'list profiles'
-	});
-	return data.profiles ?? [];
+	return listAll({ ...opts, path: '/profiles', prefix: 'list profiles' });
 }
 
 export async function listAccounts(opts: {
@@ -207,35 +226,49 @@ export async function listAccounts(opts: {
 	platform?: string;
 	fetchImpl?: FetchLike;
 }): Promise<ZernioAccount[]> {
-	// No page/limit: Zernio then answers with every account in one response,
-	// and paginating would cap the page at 100.
-	const params = new URLSearchParams();
-	if (opts.profileId) params.set('profileId', opts.profileId);
-	if (opts.platform) params.set('platform', opts.platform);
-	const data = await request<{ accounts?: ZernioAccount[] }>({
+	return listAll({
 		apiKey: opts.apiKey,
 		fetchImpl: opts.fetchImpl,
-		path: `/v1/accounts?${params}`,
+		path: '/accounts',
+		params: { profileId: opts.profileId, platform: opts.platform ?? ZERNIO_PLATFORMS },
 		prefix: 'list accounts'
 	});
-	return data.accounts ?? [];
 }
 
-export async function connectUrl(opts: {
+export interface ZernioConnection {
+	id: string;
+	profileId?: string;
+	status: string;
+	accountIds?: string[];
+	error?: { message?: string } | null;
+}
+
+/** Opens a login. Its id reads how the login ended: see `getConnection`. */
+export async function startConnection(opts: {
 	apiKey: string;
 	platform: string;
 	profileId: string;
 	redirectUrl: string;
 	fetchImpl?: FetchLike;
-}): Promise<string> {
-	const params = new URLSearchParams({ profileId: opts.profileId, redirect_url: opts.redirectUrl });
-	const data = await request<{ authUrl?: string }>({
+}): Promise<{ id: string; authUrl: string }> {
+	const data = await request<{ id?: string; authUrl?: string }>({
 		apiKey: opts.apiKey,
 		fetchImpl: opts.fetchImpl,
-		path: `/v1/connect/${encodeURIComponent(opts.platform)}?${params}`,
+		path: '/connections',
+		method: 'POST',
+		body: {
+			platform: opts.platform,
+			profileId: opts.profileId,
+			redirectUrl: opts.redirectUrl,
+			// Zernio shows its own Page or organization picker; without this it
+			// sends the visitor back here to choose, and CogSend has no picker.
+			hostedSelection: true
+		},
 		prefix: 'connect'
 	});
-	if (!data.authUrl) throw new ProviderError('Zernio connect returned no authorization URL');
+	if (!data.id || !data.authUrl) {
+		throw new ProviderError('Zernio connect returned no authorization URL');
+	}
 	let parsed: URL;
 	try {
 		parsed = new URL(data.authUrl);
@@ -245,34 +278,41 @@ export async function connectUrl(opts: {
 	if (parsed.protocol !== 'https:') {
 		throw new ProviderError('Zernio connect returned a non-HTTPS authorization URL');
 	}
-	return data.authUrl;
+	return { id: data.id, authUrl: data.authUrl };
 }
 
-function unwrapPost(data: { post?: ZernioPost; postId?: string } | ZernioPost): ZernioPost {
-	// An idempotent retry that lands while the first request is still saving
-	// answers 202 with only the id; the poll reads the rest.
-	if ('postId' in data && typeof data.postId === 'string' && data.postId) {
-		return { _id: data.postId };
-	}
-	const post = 'post' in data && data.post ? data.post : (data as ZernioPost);
-	if (!post || typeof post._id !== 'string') throw new ProviderError('Zernio returned no post');
+export async function getConnection(opts: {
+	apiKey: string;
+	connectionId: string;
+	fetchImpl?: FetchLike;
+}): Promise<ZernioConnection> {
+	return request({
+		apiKey: opts.apiKey,
+		fetchImpl: opts.fetchImpl,
+		path: `/connections/${encodeURIComponent(opts.connectionId)}`,
+		prefix: 'read connection'
+	});
+}
+
+function checkedPost(post: ZernioPost | null | undefined): ZernioPost {
+	if (typeof post?.id !== 'string') throw new ProviderError('Zernio returned no post');
 	return post;
 }
 
 export async function createPost(opts: {
 	apiKey: string;
 	body: Record<string, unknown>;
-	requestId: string;
+	idempotencyKey: string;
 	fetchImpl?: FetchLike;
 }): Promise<ZernioPost> {
-	return unwrapPost(
-		await request({
+	return checkedPost(
+		await request<ZernioPost>({
 			apiKey: opts.apiKey,
 			fetchImpl: opts.fetchImpl,
-			path: '/v1/posts',
+			path: '/posts',
 			method: 'POST',
 			body: opts.body,
-			headers: { 'x-request-id': opts.requestId },
+			headers: { 'Idempotency-Key': opts.idempotencyKey },
 			prefix: 'create post'
 		})
 	);
@@ -283,12 +323,30 @@ export async function getPost(opts: {
 	postId: string;
 	fetchImpl?: FetchLike;
 }): Promise<ZernioPost> {
-	return unwrapPost(
-		await request({
+	return checkedPost(
+		await request<ZernioPost>({
 			apiKey: opts.apiKey,
 			fetchImpl: opts.fetchImpl,
-			path: `/v1/posts/${encodeURIComponent(opts.postId)}`,
+			path: `/posts/${encodeURIComponent(opts.postId)}?include=metadata`,
 			prefix: 'read post'
 		})
 	);
+}
+
+export async function findPost(opts: {
+	apiKey: string;
+	externalId: string;
+	fetchImpl?: FetchLike;
+}): Promise<ZernioPost | null> {
+	const query = new URLSearchParams({
+		externalId: opts.externalId,
+		limit: '1'
+	});
+	const page = await request<{ data: ZernioPost[] }>({
+		apiKey: opts.apiKey,
+		fetchImpl: opts.fetchImpl,
+		path: `/posts?${query}`,
+		prefix: 'find post'
+	});
+	return page.data[0] ?? null;
 }

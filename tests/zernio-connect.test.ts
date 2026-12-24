@@ -8,6 +8,9 @@ import { POST as connectPOST } from '../src/routes/api/connections/zernio/connec
 import { GET as callbackGET } from '../src/routes/api/connections/zernio/callback/+server';
 import { isPublicPath } from '../src/hooks.server';
 
+/** A one-page answer of a Zernio list. */
+const listed = (data: unknown[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
+
 describe('zernio connect-through', () => {
 	let db: AppDb;
 	let close: () => void;
@@ -45,20 +48,34 @@ describe('zernio connect-through', () => {
 		} as never).catch((e: unknown) => e);
 	const redirectOf = (thrown: unknown) => (thrown as { status?: number; location?: string }) ?? {};
 
-	function stubZernio() {
+	const accountRow = (id: string, platform: string, username: string) => ({
+		id,
+		platform,
+		profileId: 'p1',
+		username
+	});
+
+	function stubZernio({
+		connection = { status: 'connected', accountIds: ['acc-new'] },
+		accounts = [accountRow('acc-new', 'twitter', '@fresh')]
+	}: { connection?: Record<string, unknown>; accounts?: unknown[] } = {}) {
 		const seen: Request[] = [];
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async (input: unknown, init?: RequestInit) => {
 				const req = new Request(String(input), init);
 				seen.push(req);
-				if (req.url.includes('/v1/connect/twitter')) {
-					return Response.json({ authUrl: 'https://x.com/i/oauth2/authorize?state=z' });
+				if (req.url.endsWith('/v2/connections/con-1')) {
+					return Response.json({ id: 'con-1', profileId: 'p1', ...connection });
 				}
-				if (req.url.includes('/v1/accounts')) {
+				if (req.url.endsWith('/v2/connections')) {
 					return Response.json({
-						accounts: [{ _id: 'acc-new', platform: 'twitter', profileId: 'p1', username: '@fresh' }]
+						id: 'con-1',
+						authUrl: 'https://x.com/i/oauth2/authorize?state=z'
 					});
+				}
+				if (req.url.includes('/v2/accounts')) {
+					return Response.json(listed(accounts));
 				}
 				return new Response('unmocked', { status: 404 });
 			})
@@ -70,7 +87,9 @@ describe('zernio connect-through', () => {
 	async function startedState(seen: Request[]) {
 		const res = await connect({ apiKey: 'zk_1', profileId: 'p1', platform: 'x' });
 		expect(res.status).toBe(200);
-		const redirect = new URL(new URL(seen[0].url).searchParams.get('redirect_url')!);
+		const redirect = new URL(
+			((await seen[0].clone().json()) as { redirectUrl: string }).redirectUrl
+		);
 		return redirect.searchParams.get('pending')!;
 	}
 
@@ -118,9 +137,9 @@ describe('zernio connect-through', () => {
 		expect(((await res.json()) as { authorizeUrl: string }).authorizeUrl).toBe(
 			'https://x.com/i/oauth2/authorize?state=z'
 		);
-		const asked = new URL(seen[0].url);
-		expect(asked.searchParams.get('profileId')).toBe('p1');
-		const redirect = new URL(asked.searchParams.get('redirect_url')!);
+		const asked = (await seen[0].json()) as Record<string, string>;
+		expect(asked.profileId).toBe('p1');
+		const redirect = new URL(asked.redirectUrl);
 		expect(redirect.origin + redirect.pathname).toBe(
 			'https://cog.example/api/connections/zernio/callback'
 		);
@@ -132,16 +151,16 @@ describe('zernio connect-through', () => {
 				.where(eq(oauthPending.id, bound.split('.')[0]))
 		)[0];
 		expect(pending.instanceUrl).toBe('zernio');
-		expect(pending.clientId).toBe('p1');
+		expect(pending.clientId).toBe('con-1');
 		expect(pending.clientSecretEnc).not.toContain('zk_1');
 		expect(bound).toMatch(/^[0-9a-f]{32}\.[0-9a-f]{64}$/);
 	});
 
-	it('the callback imports the account Zernio names, once', async () => {
+	it('the callback imports the account the connection names, once', async () => {
 		const state = await startedState(stubZernio());
 		const done = redirectOf(
 			await callback(
-				`pending=${encodeURIComponent(state)}&connected=twitter&profileId=p1&accountId=acc-new&username=fresh`
+				`pending=${encodeURIComponent(state)}&connected=twitter&connectionId=con-1&profileId=p1&accountId=other&username=fresh`
 			)
 		);
 		expect(done.status).toBe(302);
@@ -153,6 +172,37 @@ describe('zernio connect-through', () => {
 			await callback(`pending=${encodeURIComponent(state)}&connected=twitter&accountId=acc-new`)
 		);
 		expect(again.location).toContain('error=oauth_expired');
+	});
+
+	it('imports every Page picked in one login, and nothing else', async () => {
+		const state = await startedState(
+			stubZernio({
+				connection: { status: 'connected', accountIds: ['page-1', 'page-2'] },
+				accounts: [
+					accountRow('page-1', 'facebook', 'one'),
+					accountRow('page-2', 'facebook', 'two'),
+					accountRow('page-3', 'facebook', 'three')
+				]
+			})
+		);
+		const done = redirectOf(await callback(`pending=${encodeURIComponent(state)}`));
+		expect(done.location).toBe('https://cog.example/accounts?connected=facebook');
+		const rows = await db.select().from(connections).where(eq(connections.platform, 'facebook'));
+		expect(rows.map((r) => r.handle).sort()).toEqual(['one', 'two']);
+	});
+
+	it.each([
+		[{ status: 'failed', error: { code: 'x', message: 'No Pages found' } }, 'No Pages found'],
+		[{ status: 'awaiting_authorization', error: null }, 'did not finish connecting'],
+		[{ status: 'connected', accountIds: ['gone'] }, 'did not report the connected account']
+	])('a connection that reads %o is an error, not an import', async (connection, message) => {
+		const state = await startedState(stubZernio({ connection }));
+		const failed = redirectOf(
+			await callback(`pending=${encodeURIComponent(state)}&connected=twitter&accountId=acc-new`)
+		);
+		expect(await connectErrorFrom(new URL(failed.location!), TEST_ENV.AUTH_SECRET)).toContain(
+			message
+		);
 	});
 
 	it('a Zernio-side failure comes back as a readable error', async () => {

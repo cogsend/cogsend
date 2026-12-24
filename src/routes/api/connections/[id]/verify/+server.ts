@@ -74,7 +74,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 			try {
 				account = (
 					await listAccounts({ apiKey: creds.zernioApiKey ?? '', profileId: meta.zernioProfileId })
-				).find((a) => a._id === (creds.zernioAccountId ?? meta.zernioAccountId));
+				).find((a) => a.id === (creds.zernioAccountId ?? meta.zernioAccountId));
 			} catch (err) {
 				if (err instanceof ProviderError && err.code === 'auth') {
 					await locals.db

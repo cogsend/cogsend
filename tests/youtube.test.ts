@@ -72,7 +72,7 @@ describe('YouTube helpers and domain rules', () => {
 			{
 				platform: 'youtube',
 				accountId: 'z-yt-1',
-				platformSpecificData: { title: 'My Short', visibility: 'unlisted' }
+				platformOptions: { title: 'My Short', visibility: 'unlisted' }
 			}
 		]);
 	});

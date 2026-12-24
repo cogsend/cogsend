@@ -6,10 +6,13 @@ import { createTestDb, TEST_ENV } from '#lib/server/db/test.js';
 import { POST as accountsPOST } from '../src/routes/api/connections/zernio/accounts/+server';
 import { POST as importPOST } from '../src/routes/api/connections/zernio/import/+server';
 
+/** A one-page answer of a Zernio list. */
+const listed = (data: unknown[]) => ({ data, pagination: { nextCursor: null, hasMore: false } });
+
 const zernioAccounts = [
-	{ _id: 'acc-x', platform: 'twitter', profileId: 'p1', username: '@acme', displayName: 'Acme' },
-	{ _id: 'acc-tt', platform: 'tiktok', profileId: 'p1', username: 'acme' },
-	{ _id: 'acc-li', platform: 'linkedin', profileId: 'p1', displayName: 'Acme Inc' }
+	{ id: 'acc-x', platform: 'twitter', profileId: 'p1', username: '@acme', displayName: 'Acme' },
+	{ id: 'acc-tt', platform: 'tiktok', profileId: 'p1', username: 'acme' },
+	{ id: 'acc-li', platform: 'linkedin', profileId: 'p1', displayName: 'Acme Inc' }
 ];
 
 function stubZernio(overrides: Record<string, (req: Request) => Response> = {}) {
@@ -22,13 +25,16 @@ function stubZernio(overrides: Record<string, (req: Request) => Response> = {}) 
 			for (const [key, handler] of Object.entries(overrides)) {
 				if (req.url.includes(key)) return handler(req);
 			}
-			if (req.url.includes('/v1/profiles')) {
-				return Response.json({ profiles: [{ _id: 'p1', name: 'Brand' }] });
+			if (req.url.includes('/v2/profiles')) {
+				return Response.json(listed([{ id: 'p1', name: 'Brand' }]));
 			}
-			if (req.url.includes('/v1/accounts')) return Response.json({ accounts: zernioAccounts });
-			// The publish-access probe: a usable key gets Zernio's dryRun 400.
-			if (req.url.endsWith('/v1/posts') && req.method === 'POST') {
-				return Response.json({ error: 'dryRun is only supported for TikTok' }, { status: 400 });
+			if (req.url.includes('/v2/accounts')) return Response.json(listed(zernioAccounts));
+			// The publish-access probe: a usable key is only told what is missing.
+			if (req.url.endsWith('/v2/posts') && req.method === 'POST') {
+				return Response.json(
+					{ error: { message: 'Idempotency-Key header is required.' } },
+					{ status: 400 }
+				);
 			}
 			return new Response('unmocked', { status: 404 });
 		})
@@ -116,7 +122,8 @@ describe('zernio list and import routes', () => {
 
 	it('explains a rejected key in words', async () => {
 		stubZernio({
-			'/v1/profiles': () => Response.json({ error: 'Invalid API key' }, { status: 401 })
+			'/v2/profiles': () =>
+				Response.json({ error: { message: 'Invalid API key' } }, { status: 401 })
 		});
 		const res = await call(accountsPOST, { apiKey: 'zk_bad' });
 		expect(res.status).toBe(400);
@@ -127,9 +134,11 @@ describe('zernio list and import routes', () => {
 
 	it('a key missing a resource group is explained', async () => {
 		stubZernio({
-			'/v1/accounts': () =>
+			'/v2/accounts': () =>
 				Response.json(
-					{ error: 'This key cannot access accounts', code: 'insufficient_permissions' },
+					{
+						error: { message: 'This key cannot access accounts', code: 'insufficient_permissions' }
+					},
 					{ status: 403 }
 				)
 		});
@@ -143,7 +152,8 @@ describe('zernio list and import routes', () => {
 
 	it('a key that can list but cannot publish is explained before anything is imported', async () => {
 		stubZernio({
-			'/v1/posts': () => Response.json({ error: 'This API key is read-only' }, { status: 403 })
+			'/v2/posts': () =>
+				Response.json({ error: { message: 'This API key is read-only' } }, { status: 403 })
 		});
 		const res = await call(accountsPOST, { apiKey: 'zk_ro' });
 		expect(res.status).toBe(400);
@@ -163,12 +173,12 @@ describe('zernio list and import routes', () => {
 		const seen = stubZernio();
 		const again = await call(accountsPOST, {});
 		expect(again.status).toBe(200);
-		const listed = (await again.json()) as {
+		const listing = (await again.json()) as {
 			accounts: Array<{ id: string; imported: boolean }>;
 			hasStoredKey: boolean;
 		};
-		expect(listed.hasStoredKey).toBe(true);
-		expect(listed.accounts.find((a) => a.id === 'acc-x')?.imported).toBe(true);
+		expect(listing.hasStoredKey).toBe(true);
+		expect(listing.accounts.find((a) => a.id === 'acc-x')?.imported).toBe(true);
 		expect(seen[0].headers.get('authorization')).toBe('Bearer zk_1');
 	});
 
